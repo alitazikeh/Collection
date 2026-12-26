@@ -1,0 +1,15 @@
+/.preview/
+/exports/
+/database/**/*.csv
+/js/supabase-client.js
+**/Skipped-*.txt
+.env
+.env.*
+*.cnf
+*.key
+*.pem
+*.log
+*.sql
+!/database/schema.sql
+!/database/access.sql
+!/database/coin_images.sql

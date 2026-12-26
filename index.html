@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Currency Collection</title>
+  <title>My Collections</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Manrope:wght@400;600;700;800&display=swap" rel="stylesheet">
@@ -14,20 +14,48 @@
     <section class="inventory" id="inventory" aria-labelledby="inventory-title">
       <div class="page-title">
         <div>
-          <p class="eyebrow">Currency Collection</p>
+          <p class="eyebrow">My Collections</p>
           <h1 id="inventory-title">Inventory</h1>
         </div>
-        <div class="summary-strip" aria-label="Collection summary">
-          <span><strong id="coinCount">0</strong> coins</span>
-          <span><strong id="banknoteCount">0</strong> banknotes</span>
-          <span><strong id="totalItems">0</strong> total</span>
+        <div class="title-side">
+          <div class="auth-panel" id="authPanel" aria-label="Account controls">
+            <button class="reset-button auth-open-button" type="button" id="openLoginButton">Login</button>
+            <div class="auth-session" id="authSession" hidden>
+              <span id="authStatus"></span>
+              <button class="reset-button" type="button" id="addInventoryButton" hidden>Add item</button>
+              <button class="reset-button" type="button" id="logoutButton">Logout</button>
+            </div>
+          </div>
+          <div class="summary-strip" aria-label="Collection summary">
+            <span><strong id="coinCount">0</strong> coins</span>
+            <span><strong id="banknoteCount">0</strong> banknotes</span>
+            <span><strong id="totalItems">0</strong> total</span>
+          </div>
         </div>
       </div>
 
       <div class="collection-tabs" role="tablist" aria-label="Collection view">
         <button class="collection-tab is-active" type="button" data-view="inventory" aria-selected="true">Inventory</button>
         <button class="collection-tab" type="button" data-view="missing" aria-selected="false">Missing</button>
+        <button class="collection-tab" type="button" data-view="favorites" aria-selected="false">Favorites</button>
       </div>
+
+      <form class="inventory-editor" id="inventoryEditor" hidden>
+        <input type="hidden" id="editorRowId">
+        <label>Country<input id="editorCountry" type="text" required></label>
+        <label>Continent<input id="editorContinent" type="text"></label>
+        <label>Currency<input id="editorCurrency" type="text"></label>
+        <label>Denomination<input id="editorDenomination" type="text" required></label>
+        <label>Year<input id="editorYear" type="text" required></label>
+        <label>Category<input id="editorCategory" type="text" required placeholder="coin or banknote"></label>
+        <label>Front image<input id="editorFrontImage" type="text"></label>
+        <label>Back image<input id="editorBackImage" type="text"></label>
+        <label class="editor-notes">Notes<textarea id="editorNotes" rows="3"></textarea></label>
+        <div class="editor-actions">
+          <button class="reset-button" type="submit" id="saveInventoryButton">Save item</button>
+          <button class="reset-button" type="button" id="cancelInventoryEdit">Cancel</button>
+        </div>
+      </form>
 
       <div class="display-options" aria-label="Result view">
         <span>View</span>
@@ -107,6 +135,23 @@
     </section>
   </main>
 
+  <div class="login-overlay" id="loginOverlay" hidden>
+    <div class="login-panel" role="dialog" aria-modal="true" aria-label="Login">
+      <button class="overlay-close login-close" type="button" id="closeLoginButton" aria-label="Close login">X</button>
+      <form class="auth-form" id="authForm">
+        <label>
+          Email
+          <input id="authEmail" type="email" autocomplete="email" placeholder="Email">
+        </label>
+        <label>
+          Password
+          <input id="authPassword" type="password" autocomplete="current-password" placeholder="Password">
+        </label>
+        <button class="reset-button" type="submit" id="loginButton">Login</button>
+      </form>
+      <p class="auth-message" id="authMessage"></p>
+    </div>
+  </div>
 
   <div class="coin-overlay" id="coinOverlay" hidden>
     <div class="coin-overlay-panel" role="dialog" aria-modal="true" aria-label="Coin image viewer">
@@ -126,5 +171,7 @@
   <script src="js/inventory.js"></script>
   <script src="js/missing-coins.js"></script>
   <script src="js/main.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="js/supabase-client.js"></script>
 </body>
 </html>

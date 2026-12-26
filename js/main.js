@@ -1,4 +1,4 @@
-const inventory = Array.isArray(window.collectionInventory) ? window.collectionInventory : [];
+let inventory = Array.isArray(window.collectionInventory) ? window.collectionInventory : [];
 const missingCoins = Array.isArray(window.missingCoins) ? window.missingCoins : [];
 const PAGE_SIZE = 48;
 const STORAGE_KEY = "currencyCollectionConfig";
@@ -7,6 +7,7 @@ const SPECIAL_SET_FILTER = "__all_special_coins";
 
 let visibleCount = PAGE_SIZE;
 let currentFilteredInventory = [];
+let favoriteItems = [];
 let activeView = "inventory";
 let cardView = "images";
 let sortState = {
@@ -519,12 +520,14 @@ function matchesCountrySelection(item, selection) {
 
 
 function getActiveItems() {
-  return activeView === "missing" ? missingCoins : inventory;
+  if (activeView === "missing") return missingCoins;
+  if (activeView === "favorites") return favoriteItems;
+  return inventory;
 }
 
 function updateInventoryTitle() {
   if (elements.inventoryTitle) {
-    elements.inventoryTitle.textContent = activeView === "missing" ? "Missing" : "Inventory";
+    elements.inventoryTitle.textContent = activeView === "missing" ? "Missing" : activeView === "favorites" ? "Favorites" : "Inventory";
   }
 }
 
@@ -813,7 +816,7 @@ function getImageMarkup(item) {
 }
 
 function getItemById(id) {
-  return [...inventory, ...missingCoins].find((item) => item.id === id);
+  return [...inventory, ...missingCoins, ...favoriteItems].find((item) => item.id === id);
 }
 
 function hasImage(item, side) {
@@ -1019,6 +1022,12 @@ function getSetLabel(item) {
   return label(String(item.collectionSet || "").replace(/\s+Banknotes?$/i, "").trim());
 }
 
+function getOverlayFavoriteAction(item) {
+  if (!item || item.status === "missing") return "";
+  const labelText = window.currencyFavorites?.isFavorite?.(item.id) ? "Remove from favorite" : "Add to favorite";
+  return `<button class="reset-button favorite-overlay-button" type="button" data-favorite-item="${item.id}">${labelText}</button>`;
+}
+
 function renderOverlayDetails(item) {
   const coinDisplayName = getCoinDisplayName(item);
   const countryCode = getCountryCode(item.country);
@@ -1039,6 +1048,7 @@ function renderOverlayDetails(item) {
       <div><dt>Condition</dt><dd>${label(item.condition)}</dd></div>
       <div><dt>Key Collectibles</dt><dd>${getKeyCollectibles(item)}</dd></div>
     </dl>
+    <div class="overlay-favorite-action">${getOverlayFavoriteAction(item)}</div>
   `;
 }
 function renderOverlayBanknoteFace(item, side) {
@@ -1067,6 +1077,10 @@ function preloadOverlayImages(item) {
 }
 
 function getOverlaySource() {
+  if (overlayItem && Array.isArray(window.supabaseOverlayItems) && window.supabaseOverlayItems.some((item) => item.id === overlayItem.id)) {
+    return window.supabaseOverlayItems;
+  }
+
   return currentFilteredInventory.length ? currentFilteredInventory : getFilteredInventory();
 }
 
@@ -1194,6 +1208,20 @@ function renderInventory(resetVisible = true) {
   }
 
   currentFilteredInventory = getFilteredInventory();
+
+  // If a stale saved filter configuration hides every item, recover to a visible inventory.
+  if (!currentFilteredInventory.length && activeView === "inventory" && getActiveItems().length && getActiveFilterCount()) {
+    elements.searchFilter.value = "";
+    elements.typeFilter.value = "all";
+    elements.countryFilter.value = "all";
+    elements.valueFilter.value = "all";
+    elements.setFilter.value = "all";
+    elements.yearFilter.value = "all";
+    clearPageConfig();
+    refreshInventoryControls();
+    currentFilteredInventory = getFilteredInventory();
+  }
+
   const visibleItems = cardView === "list" ? currentFilteredInventory : currentFilteredInventory.slice(0, visibleCount);
   const renderedItems = cardView === "list" ? renderYearList(visibleItems) : visibleItems.map(renderCard).join("");
 
@@ -1268,7 +1296,7 @@ function handleFilterChange(event) {
 
 elements.viewTabs.forEach((tab) => {
   tab.addEventListener("click", () => {
-    const nextView = tab.dataset.view === "missing" ? "missing" : "inventory";
+    const nextView = ["missing", "favorites"].includes(tab.dataset.view) ? tab.dataset.view : "inventory";
     if (nextView === activeView) return;
 
     activeView = nextView;
@@ -1406,6 +1434,14 @@ elements.overlayCoin.addEventListener("click", () => {
 elements.overlayPrev.addEventListener("click", () => openOverlayByOffset(-1));
 elements.overlayNext.addEventListener("click", () => openOverlayByOffset(1));
 
+elements.overlayDetails.addEventListener("click", (event) => {
+  const button = event.target.closest("[data-favorite-item]");
+  if (!button) return;
+  window.dispatchEvent(new CustomEvent("inventory:favorite-toggle", {
+    detail: { id: button.dataset.favoriteItem }
+  }));
+});
+
 elements.overlayClose.addEventListener("click", closeCoinOverlay);
 elements.coinOverlay.addEventListener("click", (event) => {
   if (event.target === elements.coinOverlay) {
@@ -1459,6 +1495,38 @@ elements.grid.addEventListener("click", (event) => {
 
 });
 
+function refreshInventoryControls() {
+  refreshCountryOptions(elements.countryFilter.value);
+  refreshYearOptions(elements.yearFilter.value);
+  refreshValueOptions();
+  refreshSetOptions();
+  updateSummary();
+  updateSortButtons();
+  updateCardView();
+}
+
+function setInventorySource(items) {
+  inventory = Array.isArray(items) ? items : [];
+  visibleCount = PAGE_SIZE;
+  refreshInventoryControls();
+  renderInventory(false);
+}
+
+function setFavoriteSource(items) {
+  favoriteItems = Array.isArray(items) ? items : [];
+  if (activeView === "favorites") {
+    visibleCount = PAGE_SIZE;
+    refreshInventoryControls();
+    renderInventory(false);
+  }
+}
+window.currencyCollectionApp = {
+  setInventorySource,
+  setFavoriteSource,
+  getInventoryItems: () => inventory,
+  renderInventory,
+  refreshFilters: refreshInventoryControls
+};
 setupFilters();
 restorePageConfig();
 refreshCountryOptions(elements.countryFilter.value);
@@ -1469,4 +1537,3 @@ updateSummary();
 updateSortButtons();
 updateCardView();
 renderInventory(false);
-

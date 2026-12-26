@@ -1501,3 +1501,235 @@ select:focus {
   font-weight: 900;
 }
 
+
+/* Supabase inventory output uses the same card and grid layout as the main inventory. */
+.supabase-inventory {
+  margin-top: 34px;
+}
+
+.supabase-status {
+  margin-bottom: 16px;
+}
+
+.supabase-status.is-error {
+  color: #9d2d20;
+}
+
+
+/* Auth and Supabase editing controls keep the existing button/form language. */
+.auth-panel,
+.inventory-editor {
+  margin: 14px 0 18px;
+  border: 1px solid var(--line);
+  border-radius: 22px;
+  background: rgba(255, 250, 240, 0.76);
+  box-shadow: 0 12px 30px rgba(31, 24, 14, 0.06);
+}
+
+.auth-panel {
+  padding: 14px;
+}
+
+.auth-form,
+.auth-session,
+.inventory-editor {
+  display: grid;
+  gap: 12px;
+}
+
+.auth-form {
+  grid-template-columns: repeat(2, minmax(180px, 1fr)) auto;
+  align-items: end;
+}
+
+.auth-session {
+  grid-template-columns: 1fr auto auto;
+  align-items: center;
+}
+
+#authStatus {
+  color: var(--muted);
+  font-size: 0.9rem;
+  font-weight: 900;
+}
+
+#authStatus.is-error {
+  color: #9d2d20;
+}
+
+.inventory-editor {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  padding: 16px;
+}
+
+.inventory-editor[hidden],
+.auth-session[hidden],
+.auth-form[hidden] {
+  display: none;
+}
+
+.inventory-editor .editor-notes,
+.inventory-editor .editor-actions {
+  grid-column: 1 / -1;
+}
+
+.inventory-editor textarea {
+  width: 100%;
+  resize: vertical;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.64);
+  color: var(--ink);
+  font: inherit;
+  padding: 10px 12px;
+}
+
+.editor-actions,
+.inventory-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.inventory-actions {
+  justify-content: center;
+  padding: 0 12px 12px;
+}
+
+.auth-action {
+  min-height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: rgba(255, 250, 240, 0.9);
+  color: var(--ink);
+  font-size: 0.72rem;
+  font-weight: 900;
+}
+
+@media (max-width: 780px) {
+  .auth-form,
+  .auth-session,
+  .inventory-editor {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Login button, login overlay, and favorite action refinements */
+.title-side {
+  display: grid;
+  justify-items: end;
+  gap: 12px;
+}
+
+.title-side .auth-panel {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.title-side .auth-session {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.title-side .auth-session[hidden] {
+  display: none;
+}
+
+.login-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: grid;
+  align-items: end;
+  justify-items: center;
+  padding: 24px;
+  background: rgba(23, 19, 14, 0.32);
+  backdrop-filter: blur(10px);
+}
+
+.login-overlay[hidden] {
+  display: none;
+}
+
+.login-panel {
+  position: relative;
+  width: min(560px, 100%);
+  padding: 24px;
+  border: 1px solid rgba(255, 250, 240, 0.34);
+  border-radius: 26px 26px 0 0;
+  background: rgba(255, 250, 240, 0.95);
+  box-shadow: var(--shadow);
+  animation: loginSheetUp 0.24s ease both;
+}
+
+.login-close {
+  position: absolute;
+  top: 8px;
+  right: 10px;
+  min-width: 44px;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+}
+
+.login-panel .auth-form {
+  margin-top: 28px;
+}
+
+.auth-message {
+  margin: 12px 0 0;
+  color: var(--muted);
+  font-weight: 800;
+}
+
+.auth-message:empty {
+  display: none;
+}
+
+.auth-message.is-error,
+#authStatus.is-error {
+  color: #9d2d20;
+}
+
+.overlay-favorite-action {
+  display: flex;
+  justify-content: center;
+  margin-top: 16px;
+}
+
+.favorite-overlay-button {
+  min-width: 160px;
+}
+
+@keyframes loginSheetUp {
+  from {
+    opacity: 0;
+    transform: translateY(28px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (max-width: 780px) {
+  .page-title,
+  .title-side {
+    align-items: start;
+    justify-items: start;
+  }
+
+  .title-side .auth-session {
+    justify-content: flex-start;
+  }
+
+  .login-panel .auth-form {
+    grid-template-columns: 1fr;
+  }
+}
