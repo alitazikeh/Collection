@@ -1240,6 +1240,7 @@ function renderInventory(resetVisible = true) {
 
 function resetAllFilters() {
   if (favoritesOnly) favoritesOnly.checked = false;
+  if (data.category === "coin") elements.valueFilter.value = "all";
   elements.searchFilter.value = "";
   elements.typeFilter.value = data.category;
   refreshCountryOptions("all");

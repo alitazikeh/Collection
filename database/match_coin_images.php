@@ -15,6 +15,14 @@ foreach($rows as $r) $index[keyFor($r['denomination_cents'],$r['year_label'],$r[
 
 // Approved catalog design names for the supplied filenames. Variants checked on the reverses.
 function identify($file){
+    if(preg_match('/^coin_canada_(\d{4})_1cent_canada_circulation_(front|back|f|b)_v1\.webp$/',$file,$m))
+        return [1,$m[1],$m[1]==='2002'?'Golden Jubilee':'Maple Leaf',['Standard'],$m[2][0]==='f'?'front':'back',1];
+    if(preg_match('/^canada-(?:dime|10-cents)-(\d{4})(?:-.*?)?-(front|back|f|b)\.webp$/',$file,$m)){
+        // Generic filenames cannot distinguish the circulation and commemorative issues.
+        if(in_array($m[1],['2001','2021'],true))return 'Dime design or variant unresolved';
+        $design=['1967'=>'Mackerel','2002'=>'Golden Jubilee','2017'=>'Wings of Peace'][$m[1]]??'Bluenose';
+        return [10,$m[1],$design,['Standard'],$m[2][0]==='f'?'front':'back',1];
+    }
     if(preg_match('/^toonie-2024 - tomb of unknown soldier ([12])\.webp$/',$file,$m))
         return [200,2025,"Canada's Unknown Soldier",['Uncolored'],$m[1]==1?'back':'front',3];
     if(preg_match('/^(?:canada-)?5-cents-(\d{4})(?:-g)?-(front|back|f|b)\.webp$/',$file,$m))
@@ -31,7 +39,16 @@ function identify($file){
         if($tag==='lifeinthenorth_orca')return 'Frosted or unfrosted unresolved';
         if($tag==='confederation150_greenfuture' && $color!=='noncolored')return 'Variant not specified';
         $d=match(true){
-            $tag==='circulation'=>'Caribou',
+            $tag==='circulation'=>$y==='2002'?'Golden Jubilee':'Caribou',
+            $tag==='confederation125_newfoundland'=>'Newfoundland and Labrador',
+            $tag==='confederation125_ontario'=>'Ontario',
+            $tag==='confederation125_yukon'=>'Yukon',
+            $tag==='canadaday'=>'Canada Day Maple Leaf',
+            $tag==='saskatchewan100'=>'Saskatchewan Centennial',
+            $tag==='stcroix'=>'First French Settlement',
+            $tag==='remember'=>'Remembrance Day Poppy',
+            $tag==='breastcancer'=>'Pink Ribbon Breast Cancer',
+            $tag==='wwii65'=>'65th Anniversary of End of WWII',
             str_starts_with($tag,'vancouver2010_')=>$tag==='vancouver2010_sledgehockey'?'Ice Sledge Hockey':substr($tag,14),
             str_starts_with($tag,'millennium_')=>[
                 '1999january'=>'A Country Unfolds','1999july'=>'A Nation of People',
@@ -43,13 +60,16 @@ function identify($file){
                 'canadianflag50'=>'Canadian Flag','confederation150_greenfuture'=>'Hope for a Green Future'][$tag]??null
         };
         $variants=match($tag){
+            'remember','breastcancer','wwii65'=>['Colored'],
             'canadianflag50'=>$side==='front'?['Colored','Uncolored']:[$version==1?'Colored':'Uncolored'],
             'olympic_menshockey','warof1812_isaacbrock','confederation150_greenfuture'=>['Uncolored'],
             'warof1812_desalaberry'=>['Colored'],default=>['Standard']
         };
     }elseif($n===100){
-        $d=['circulation'=>'Common Loon','klondike'=>'Klondike Gold Rush','alexander_graham_bell'=>'Alexander Graham Bell'][$tag]??null;
-        if($tag!=='circulation')$variants=['Uncolored'];
+        $d=['circulation'=>'Common Loon','klondike'=>'Klondike Gold Rush','alexander_graham_bell'=>'Alexander Graham Bell',
+            'athens_olympics'=>'Lucky Loonie Athens','london_olympics'=>'Lucky Loonie London',
+            'grey_cup'=>'Grey Cup','peacekeeping'=>'Peacekeeping','war_memorial'=>'National War Memorial'][$tag]??null;
+        if(in_array($tag,['klondike','alexander_graham_bell'],true))$variants=['Uncolored'];
     }else{
         // Visible inscriptions override two mislabeled pairs: CANADA DOLLAR and CHARLES III 2025.
         if($tag==='1875-2025-supreme-court-anniversary' && $y==='2025')
@@ -62,7 +82,7 @@ function identify($file){
             'confederation150'=>'Dance of the Spirits','wwii'=>'End of WWII','queenelizabeth_memorial'=>'Tribute to Queen Elizabeth II',
             'dday75'=>'D-Day','indigenousday'=>'National Indigenous Peoples Day','riopelle100'=>'Jean Paul Riopelle',
             'inuit_nunangat'=>'Inuit Nunangat','rcaf_centennial'=>'Royal Canadian Air Force'][$tag]??null;
-        if($tag==='circulation' && $y==='2002')$d='Queen Elizabeth II – Golden Jubilee';
+        if($tag==='circulation')$d=$y==='2002'?'Queen Elizabeth II – Golden Jubilee':'Polar Bear';
         $variants=match($tag){
             'confederation150','wwii'=>['Uncolored'],'queenelizabeth_memorial'=>['Unspecified'],
             'dday75','indigenousday','riopelle100','inuit_nunangat','rcaf_centennial'=>
