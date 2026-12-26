@@ -19,6 +19,6 @@ if($row['change_type']==='upload'){
     header('Content-Type: '.$row['mime']);echo $row['content'];exit;
 }
 $file=$row['file_path'];
-$pattern=$params[0]==='coin'?'~^images/coins/Canada/[a-z0-9-]+/[a-zA-Z0-9 _-]+\.(png|webp)$~D':'~^images/banknotes/[a-zA-Z0-9_/-]+\.webp$~D';
+$pattern=$params[0]==='coin'?'~^images/coins/canada/[a-z0-9-]+/[a-zA-Z0-9 _-]+\.(png|webp)$~D':'~^images/banknotes/[a-zA-Z0-9_/-]+\.webp$~D';
 if(!$file||!preg_match($pattern,$file)||!is_file("$base/$file"))stop(404);
 header('Content-Type: image/'.pathinfo($file,PATHINFO_EXTENSION));readfile("$base/$file");

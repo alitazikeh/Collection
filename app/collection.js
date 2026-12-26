@@ -610,7 +610,15 @@ function getItemsForCountryOptions(options = {}) {
 
 function refreshValueOptions() {
   const currentValue = elements.valueFilter.value;
-  const values = uniqueValuesByAmount(getItemsForCountryOptions({ ignoreValue: true }));
+  const items = getItemsForCountryOptions({ ignoreValue: true });
+  const values = uniqueValuesByAmount(items);
+  if (data.category === "coin" && ["all", "Canada"].includes(elements.countryFilter.value)) {
+    // Include Canadian denominations with no catalog rows without creating inventory.
+    for (const value of ["1 cent", "5 cents", "10 cents", "25 cents", "1 dollar", "2 dollars"]) {
+      if (!values.includes(value)) values.push(value);
+    }
+    values.sort((a, b) => getValueAmount(a) - getValueAmount(b));
+  }
 
   clearSelect(elements.valueFilter, "All values");
   elements.valueFilter.disabled = values.length === 0;

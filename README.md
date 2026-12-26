@@ -16,4 +16,4 @@ Use `public/` as the document root. The root HTML and JavaScript files belong to
 
 For a fresh database the schema files are `database/schema.sql`, `database/access.sql` and `database/coin_images.sql`, in that order. Existing databases should receive only unapplied changes. Account setup, inventory imports, private configuration, database backups and reports stay local.
 
-Banknote WebP files live in `images/banknotes/`. Canadian coin photos live in `images/coins/Canada/`. The local CLI script `database/match_coin_images.php` reads the preview database and writes the two review CSVs to `exports/`. Use `--apply` only after reviewing proposed links. It inserts missing catalog links without replacing existing links or editing inventory.
+Banknote WebP files live in `images/banknotes/`. Canadian coin photos live in `images/coins/canada/`. The local CLI script `database/match_coin_images.php` reads the preview database and writes the two review CSVs to `exports/`. Use `--apply` only after reviewing proposed links. It inserts missing catalog links without replacing existing links or editing inventory.

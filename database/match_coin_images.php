@@ -1,5 +1,5 @@
 <?php
-// Local CLI only. Apply database/coin_images.sql first. Pass --apply to insert new links.
+// Local CLI only. Apply database/coin_images.sql first. Pass --apply to migrate matching paths and insert new links.
 if (PHP_SAPI !== 'cli') exit;
 chdir(dirname(__DIR__));
 $db=new PDO('mysql:host=127.0.0.1;port=3398;dbname=preview_mc;charset=utf8mb4','mc',trim(file_get_contents('.preview/key')));
@@ -15,12 +15,13 @@ foreach($rows as $r) $index[keyFor($r['denomination_cents'],$r['year_label'],$r[
 
 // Approved catalog design names for the supplied filenames. Variants checked on the reverses.
 function identify($file){
-    if(preg_match('/^toonie-2024 - Tomb of Unknown Soldier ([12])\.webp$/',$file,$m))
+    if(preg_match('/^toonie-2024 - tomb of unknown soldier ([12])\.webp$/',$file,$m))
         return [200,2025,"Canada's Unknown Soldier",['Uncolored'],$m[1]==1?'back':'front',3];
-    if(preg_match('/^(?:canada-)?5-cents-(\d{4})(?:-g)?-(front|back|f|b)\.png$/',$file,$m))
+    if(preg_match('/^(?:canada-)?5-cents-(\d{4})(?:-g)?-(front|back|f|b)\.webp$/',$file,$m))
         return [5,$m[1],'Beaver',['Standard'],$m[2][0]=='f'?'front':'back',3];
-    if(!preg_match('/^coin_canada_(\d{4})_(5cents|25cents|1dollar|2dollars)_(?:canada_)?(.+?)_(front|back)(?:_(noncolored|colored))?_v([12])\.png$/',$file,$m))return null;
+    if(!preg_match('/^coin_canada_(\d{4})_(5cents|25cents|1dollar|2dollars)_(?:canada_)?(.+?)_(front|back|f|b)(?:_(noncolored|colored))?_v([12])\.webp$/',$file,$m))return null;
     [, $y,$unit,$tag,$side,$color,$version]=$m;
+    $side=$side[0]==='f'?'front':'back';
     $n=['5cents'=>5,'25cents'=>25,'1dollar'=>100,'2dollars'=>200][$unit];
     $variants=['Standard'];
     if($n===5){
@@ -71,12 +72,39 @@ function identify($file){
     }
     return $d?[$n,$y,$d,$variants,$side,(int)$version]:null;
 }
-$unused=$groups=$links=$used=[];
-foreach(glob('images/coins/Canada/*/*.{png,webp,jpg,jpeg}',GLOB_BRACE) as $path){
-    $info=identify(basename($path));
-    $unused[$path]=is_string($info)?['ambiguous',$info]:['unmatched','No matching catalog denomination, year and design'];
-    if(!is_array($info))continue;
-    [$n,$year,$design,$variants,$side,$rank]=$info;
+$folders=['1-cent'=>1,'5-cents'=>5,'10-cents'=>10,'25-cents'=>25,'1-dollar'=>100,'2-dollars'=>200];
+$values=[1=>'1 cent',5=>'5 cents',10=>'10 cents',25=>'25 cents',100=>'1 dollar',200=>'2 dollars'];
+$unused=$groups=$links=$used=$metadata=[];
+foreach($rows as $r)$catalog[$r['denomination_cents']][$r['year_label']][]=$r['design'];
+foreach(glob('images/coins/canada/*/*.webp') as $path){
+    $file=strtolower(basename($path));
+    $n=$folders[basename(dirname($path))]??null;
+    if(!$n)throw new RuntimeException("Unexpected folder: $path");
+    if((getimagesize($path)[2]??null)!==IMAGETYPE_WEBP)throw new RuntimeException("Invalid WebP: $path");
+    preg_match('/(?:19|20)\d{2}/',$file,$date);
+    $year=$date[0]??null;
+    $metadata[$path]=[$n,$year];
+    $declared=str_contains($file,'dime')?10:null;
+    if(preg_match('/(?:^|[_ -])(25|10|5|1|2)[_ -]?(cent|dollar)/',$file,$den))
+        $declared=(int)$den[1]*($den[2]==='dollar'?100:1);
+    if($declared && $declared!==$n){
+        $unused[$path]=['unmatched',"Filename indicates {$values[$declared]} in {$values[$n]} folder"];
+        continue;
+    }
+    $info=identify($file);
+    if(is_string($info)){
+        $unused[$path]=['ambiguous',$info];
+        continue;
+    }
+    if($info){
+        [$n,$year,$design,$variants,$side,$rank]=$info;
+        $metadata[$path]=[$n,$year];
+    }
+    if(!isset($catalog[$n]))$reason="No Canadian {$values[$n]} records in Inventory or Missing";
+    elseif(!isset($catalog[$n][$year]))$reason="No Canadian {$values[$n]} record for $year";
+    else $reason="No matching design or variant for $year {$values[$n]} (catalog: ".implode(', ',array_unique($catalog[$n][$year])).")";
+    $unused[$path]=['unmatched',$reason];
+    if(!$info)continue;
     foreach($variants as $v){
         $ids=array_keys($index[keyFor($n,$year,$design,$v)]??[]);
         if(count($ids)>1)$unused[$path]=['ambiguous','Multiple catalog keys'];
@@ -97,12 +125,18 @@ foreach($groups as $id=>$faces)foreach($faces as $side=>$options){
 $unused=array_diff_key($unused,$used);
 if(in_array('--apply',$argv,true)){
     $db->beginTransaction();
+    $update=$db->prepare("UPDATE coin_catalog_images SET file_path=? WHERE catalog_id=? AND side=? AND file_path=?");
     $insert=$db->prepare("INSERT INTO coin_catalog_images(catalog_id,side,file_path) VALUES(?,?,?)");
-    foreach($db->query('SELECT * FROM coin_catalog_images') as $a)$existing[$a['catalog_id']][$a['side']]=$a['file_path'];
+    foreach($db->query('SELECT * FROM coin_catalog_images FOR UPDATE') as $a)$existing[$a['catalog_id']][$a['side']]=$a['file_path'];
+    foreach($existing??[] as $id=>$faces)foreach($faces as $side=>$old){
+        $replacement=preg_replace('/\.png$/i','.webp',str_replace('/Canada/','/canada/',$old));
+        if(!isset($metadata[$replacement]) || ($links[$id][$side]??null)!==$replacement)
+            throw new RuntimeException("Review saved link for $id $side before migration");
+    }
     foreach($links as $id=>$faces)foreach($faces as $side=>$file){
         $old=$existing[$id][$side]??null;
         if($old===null)$insert->execute([$id,$side,$file]);
-        elseif($old!==$file)throw new RuntimeException("Existing link differs for $id $side");
+        elseif($old!==$file)$update->execute([$file,$id,$side,$old]);
     }
     $db->commit();
 }
@@ -117,6 +151,8 @@ foreach($db->query('SELECT * FROM coin_catalog_images') as $saved){
 }
 $out=fopen('exports/coins_missing_images.csv','w');
 csvRow($out,['id','year','denomination','design','variant','ownership_status','required_side']);
+$missingText=fopen('exports/coins_missing_images.txt','w');
+fwrite($missingText,"Coins requiring images\nYear | Value | Design | Variant | Status | Required side | ID\n\n");
 $counts=$gaps=[];
 foreach($rows as $r){
     $id=$r['catalog_id'];
@@ -126,25 +162,27 @@ foreach($rows as $r){
     $counts[$status][count($faces)]++;
     if(count($faces)===2)continue;
     $gaps[$r['denomination_cents']][$r['year_label']][]=$id;
-    $value=[5=>'5 cents',25=>'25 cents',100=>'1 dollar',200=>'2 dollars'][$r['denomination_cents']];
-    csvRow($out,[$r['item_id']??$id,$r['year_label'],$value,$r['design'],$r['variant'],$status,
-        !$faces?'both':(isset($faces['front'])?'reverse':'obverse')]);
+    $value=$values[$r['denomination_cents']];
+    $required=!$faces?'both':(isset($faces['front'])?'reverse':'obverse');
+    $record=$r['item_id']??$id;
+    csvRow($out,[$record,$r['year_label'],$value,$r['design'],$r['variant'],$status,$required]);
+    fwrite($missingText,implode(' | ',[$r['year_label'],$value,$r['design'],$r['variant'],$status,$required,$record])."\n");
 }
 $other=fopen('exports/coins_unmatched_images.csv','w');
 csvRow($other,['file','classification','reason','same_year_and_denomination_gap_ids']);
+$review=fopen('exports/coins_unmatched_images.txt','w');
+fwrite($review,"Coin images needing review\nAlternates for already matched sides are excluded.\n");
+$folder=null;
+ksort($unused);
 foreach($unused as $path=>[$kind,$reason]){
-    $name=preg_replace('/[^a-z0-9]/','',strtolower(basename($path)));
-    preg_match('/(?:19|20)\d{2}/',$name,$year);
-    $cents=match(true){
-        str_contains($name,'dime'),str_contains($name,'10cent')=>10,
-        str_contains($name,'25cent')=>25,str_contains($name,'5cent')=>5,
-        str_contains($name,'1cent')=>1,str_contains($name,'1dollar')=>100,
-        str_contains($name,'2dollar'),str_contains($name,'toonie')=>200,
-        default=>null
-    };
-    $possible=$kind==='alternate'?[]:($gaps[$cents][$year[0]??'']??[]);
-    if($kind==='unmatched' && $cents && $year)
-        $reason=$possible?'Different design for same denomination and year':'No image gap for denomination and year';
+    [$cents,$year]=$metadata[$path];
+    $possible=$kind==='alternate'?[]:($gaps[$cents][$year]??[]);
     csvRow($other,[$path,$kind,$reason,implode('|',$possible)]);
+    if($kind==='alternate')continue;
+    if($folder!==dirname($path)){
+        $folder=dirname($path);
+        fwrite($review,"\n$folder/\n");
+    }
+    fwrite($review,"  ".basename($path)." | $kind | $reason\n");
 }
 echo json_encode([$counts,count($used),array_count_values(array_column($unused,0))]),PHP_EOL;
