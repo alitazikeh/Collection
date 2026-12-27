@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 ini_set('display_errors','0');
+header_remove('X-Powered-By');
 header('Cache-Control: private, no-store');
 header('X-Content-Type-Options: nosniff');
 header('Referrer-Policy: no-referrer');
@@ -18,14 +19,19 @@ function query($sql,...$args){
 set_exception_handler(function(Throwable $e){error_log('Collections error '.get_class($e).' at '.basename($e->getFile()).':'.$e->getLine());stop(503,'Collection temporarily unavailable.');});
 $path=rtrim(explode('?',$_SERVER['REQUEST_URI'])[0],'/')?:'/';
 $base=dirname(__DIR__);
+$local=PHP_SAPI==='cli-server' && getenv('MC_PREVIEW')==='1';
+if(!$local && ($_SERVER['HTTPS']??'')!=='on') stop(403,'HTTPS required.');
 if(in_array($path,['/styles.css','/site.css','/collection.js'],true)){
     header('Content-Type: '.(str_ends_with($path,'.css')?'text/css':'text/javascript').'; charset=utf-8');
     readfile($base.($path==='/styles.css'?'/css':'/app').$path);exit;
 }
 if($path==='/home.png'){header("Content-Type: image/png");readfile("$base/app/home.png");exit;}
-$local=PHP_SAPI==='cli-server' && getenv('MC_PREVIEW')==='1';
-if(!$local && ($_SERVER['HTTPS']??'')!=='on') stop(403,'HTTPS required.');
+if(!str_starts_with((string)getenv('MC_DSN'),'mysql:') ||
+   (string)getenv('MC_USER')==='' || (string)getenv('MC_PASSWORD')===''){
+    stop(503,'Collection temporarily unavailable.');
+}
 session_name('mc_session');
+ini_set('session.use_only_cookies','1');
 ini_set('session.use_strict_mode','1');
 session_set_cookie_params(['httponly'=>true,'secure'=>!$local,'samesite'=>'Lax','path'=>'/']);
 session_start();

@@ -15,6 +15,16 @@ foreach($rows as $r) $index[keyFor($r['denomination_cents'],$r['year_label'],$r[
 
 // Approved catalog design names for the supplied filenames. Variants checked on the reverses.
 function identify($file){
+    // Verified against the photographs. The two anniversary files both show reverses.
+    if($file==='canada-dime-2021-front-front.webp')return [10,2021,'Bluenose 100th Anniversary',['Colored'],'back',1];
+    if($file==='canada-dime-2021-front-back.webp')return [10,2021,'Bluenose 100th Anniversary',['Uncolored'],'back',1];
+    if(preg_match('/^canada-dime-2021-back-(front|back)\.webp$/',$file,$m))
+        return [10,2021,'Bluenose',['Standard'],$m[1],1];
+    if(preg_match('/^canada-10-cents-2001-canada-coin-ten-cent-canadian-coins-(front|back)\.webp$/',$file,$m))
+        return [10,2001,'Bluenose',['Standard'],$m[1],1];
+    if($file==='canada-1985_unc_10cent-800x800.webp')return [10,1985,'Bluenose',['Standard'],'back',2];
+    if(preg_match('/^coin_canada_2011_25cents_canada_legendarynature_(orca|peregrinefalcon)_(front|back)_v1\.webp$/',$file,$m))
+        return [25,2011,'Legendary Nature '.($m[1]==='orca'?'Orca':'Peregrine Falcon'),['Uncolored'],$m[2],1];
     if(preg_match('/^coin_canada_(\d{4})_1cent_canada_circulation_(front|back|f|b)_v1\.webp$/',$file,$m))
         return [1,$m[1],$m[1]==='2002'?'Golden Jubilee':'Maple Leaf',['Standard'],$m[2][0]==='f'?'front':'back',1];
     if(preg_match('/^canada-(?:dime|10-cents)-(\d{4})(?:-.*?)?-(front|back|f|b)\.webp$/',$file,$m)){
@@ -76,7 +86,7 @@ function identify($file){
             return [100,2025,'Supreme Court of Canada',['Colored'],$side,1];
         if($tag==='tombunknownsoldier' && $y==='2024')
             return [200,2025,"Canada's Unknown Soldier",['Uncolored'],$side,1];
-        if($tag==='circulation' && $y==='2006')return 'Anniversary design not confirmed';
+        // The 2006 circulation pair shows a single date and the standard polar bear.
         $d=['nunavut'=>'Founding of Nunavut','knowledge'=>'Path of Knowledge',
             'warof1812_hmsshannon'=>'HMS Shannon','mccrae_flanderfields'=>'In Flanders Fields',
             'confederation150'=>'Dance of the Spirits','wwii'=>'End of WWII','queenelizabeth_memorial'=>'Tribute to Queen Elizabeth II',
@@ -107,11 +117,13 @@ foreach(glob('images/coins/canada/*/*.webp') as $path){
     $declared=str_contains($file,'dime')?10:null;
     if(preg_match('/(?:^|[_ -])(25|10|5|1|2)[_ -]?(cent|dollar)/',$file,$den))
         $declared=(int)$den[1]*($den[2]==='dollar'?100:1);
-    if($declared && $declared!==$n){
+    // These two photos show a 2000 Bluenose and its portrait. Preserve the original paths.
+    if(preg_match('~^images/coins/canada/5-cents/10-cents-2000-misaligned-die-error-canada(- back)?\.webp$~D',$path,$pair)){
+        $info=[10,2000,'Bluenose',['Standard'],isset($pair[1])?'back':'front',1];
+    }elseif($declared && $declared!==$n){
         $unused[$path]=['unmatched',"Filename indicates {$values[$declared]} in {$values[$n]} folder"];
         continue;
-    }
-    $info=identify($file);
+    }else $info=identify($file);
     if(is_string($info)){
         $unused[$path]=['ambiguous',$info];
         continue;

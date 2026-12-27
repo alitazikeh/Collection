@@ -793,6 +793,16 @@ function hasAnyImage(item) {
   return hasImage(item, "front") || hasImage(item, "back");
 }
 
+function facePlaceholder(sideLabel) {
+  return `<div class="image-placeholder" role="img" aria-label="${sideLabel} image unavailable"><span>${sideLabel}</span></div>`;
+}
+
+document.addEventListener("error", ({ target }) => {
+  if (target instanceof HTMLImageElement && target.matches(".coin-face img[data-face]")) {
+    target.outerHTML = facePlaceholder(target.dataset.face === "front" ? "Obverse" : "Reverse");
+  }
+}, true);
+
 function getFaceMarkup(item, side) {
   const imageKey = side === "front" ? "frontImage" : "backImage";
   const fallbackImage = side === "front" ? item.image : "";
@@ -800,10 +810,11 @@ function getFaceMarkup(item, side) {
   const sideLabel = item.type === "coin" ? (side === "front" ? "Obverse" : "Reverse") : (side === "front" ? "Front" : "Back");
 
   if (image) {
-    return `<img loading="lazy" decoding="async" src="${image}" alt="${sideLabel} of ${esc(label(item.name))}">`;
+    const face = item.type === "coin" ? ` data-face="${side}"` : "";
+    return `<img${face} loading="lazy" decoding="async" src="${esc(image)}" alt="${sideLabel} of ${esc(label(item.name))}">`;
   }
 
-  return `<div class="image-placeholder" aria-hidden="true"><span>${sideLabel}</span></div>`;
+  return facePlaceholder(sideLabel);
 }
 
 function getImageMarkup(item) {

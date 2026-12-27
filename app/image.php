@@ -21,4 +21,11 @@ if($row['change_type']==='upload'){
 $file=$row['file_path'];
 $pattern=$params[0]==='coin'?'~^images/coins/canada/[a-z0-9-]+/[a-zA-Z0-9 _-]+\.(png|webp)$~D':'~^images/banknotes/[a-zA-Z0-9_/-]+\.webp$~D';
 if(!$file||!preg_match($pattern,$file)||!is_file("$base/$file"))stop(404);
+// Revalidate only after checking visibility and resolving any upload or removal.
+if($params[0]==='coin'){
+    $etag='W/"'.hash('sha256',$file.':'.filemtime("$base/$file").':'.filesize("$base/$file")).'"';
+    header('Cache-Control: private, no-cache');
+    header('ETag: '.$etag);
+    if(($_SERVER['HTTP_IF_NONE_MATCH']??'')===$etag){http_response_code(304);exit;}
+}
 header('Content-Type: image/'.pathinfo($file,PATHINFO_EXTENSION));readfile("$base/$file");
