@@ -1,5 +1,6 @@
 <?php
 foreach(['category','id','side'] as $key)if(!is_string($_GET[$key]??null))stop(404);
+if(isset($_GET['missing']) && !$user)stop(404);
 session_write_close();
 $params=[$_GET['category'],$_GET['id'],$_GET['side']];
 if($params[0]==='coin' && isset($_GET['missing'])){

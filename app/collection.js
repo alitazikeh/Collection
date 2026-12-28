@@ -1,5 +1,5 @@
 const data = JSON.parse(document.getElementById('data').textContent);
-const inventory = data.items, missingCoins = data.missing;
+const inventory = data.items, missingCoins = data.missing ?? [];
 const favorites = new Set(inventory.filter(i => i.favorite).map(i => i.id));
 document.getElementById('switch').onchange = e => location.assign(e.target.value);
 window.addEventListener('pageshow', e => { if (e.persisted) location.reload(); });
@@ -12,7 +12,7 @@ const SPECIAL_SET_FILTER = "__all_special_coins";
 let visibleCount = PAGE_SIZE;
 let currentFilteredInventory = [];
 const favoritesOnly = document.getElementById('favoritesOnly');
-let activeView = "inventory";
+let activeView = data.signedIn ? "all" : "inventory";
 let cardView = "images";
 let sortState = {
   key: "year",
@@ -58,7 +58,6 @@ const elements = {
 
 function getPageConfig() {
   return {
-    activeView,
     cardView,
     search: elements.searchFilter.value,
     type: elements.typeFilter.value,
@@ -86,7 +85,6 @@ function restorePageConfig() {
     if (!saved) return;
 
 
-    activeView = saved.activeView === "missing" ? "missing" : "inventory";
     cardView = saved.cardView === "list" ? "list" : "images";
     updateViewTabs();
     updateInventoryTitle();
@@ -327,7 +325,7 @@ function getMissingCoinNotes(item) {
   const name = label(item.name);
 
   if (item.status !== "missing") return item.notes;
-  if (item.collectionSet === "Special Collection") return name.replace(/^Canadian\s+/i, "");
+  if (isCanadianSpecialCoin(item)) return name;
 
   if (value === "1 cent") {
     if ([1923, 1925].includes(year)) return "Key rarity: very low mintage small cent.";
@@ -374,7 +372,7 @@ function getMissingCoinNotes(item) {
 function getKeyCollectibles(item) {
   if (item.status === "missing") return item.name;
   if (item.notes) return item.notes;
-  if (item.type === "coin" && item.collectionSet !== "Canada Circulation") return item.name;
+  if (isCanadianSpecialCoin(item)) return item.name;
   return "None listed";
 }
 function getTypeName(item) {
@@ -525,7 +523,8 @@ function matchesCountrySelection(item, selection) {
 
 function getActiveItems() {
   if (activeView === "missing") return missingCoins;
-  return favoritesOnly?.checked ? inventory.filter(item => favorites.has(item.id)) : inventory;
+  if (favoritesOnly?.checked) return inventory.filter(item => favorites.has(item.id));
+  return activeView === "all" ? inventory.concat(missingCoins) : inventory;
 }
 
 function updateInventoryTitle() {
@@ -641,17 +640,16 @@ function getSetOptionItems() {
 function refreshSetOptions() {
   const currentSet = elements.setFilter.value;
   const optionItems = getSetOptionItems();
-  const sets = uniqueSorted(optionItems, "collectionSet")
-    .filter((set) => set !== "Special Collection");
+  const sets = uniqueSorted(optionItems, "collectionSet");
   const showCoinQuickOptions = optionItems.some((item) => item.type === "coin");
   const quickValues = showCoinQuickOptions ? [NORMAL_SET_FILTER, SPECIAL_SET_FILTER] : [];
   const availableValues = ["all", ...quickValues, ...sets];
 
-  clearSelect(elements.setFilter, "All sets");
+  clearSelect(elements.setFilter, data.category === "coin" ? "All Collections" : "All sets");
   elements.setFilter.disabled = optionItems.length === 0;
   if (!elements.setFilter.disabled && showCoinQuickOptions) {
-    addSetQuickOption(NORMAL_SET_FILTER, "All normal circulations");
-    addSetQuickOption(SPECIAL_SET_FILTER, "All specials");
+    addSetQuickOption(NORMAL_SET_FILTER, "All Regular Circulation");
+    addSetQuickOption(SPECIAL_SET_FILTER, "All Special");
   }
   addSelectOptions(elements.setFilter, sets);
 
@@ -745,8 +743,8 @@ function compareValues(a, b) {
 
 function matchesSetFilter(item, set) {
   if (set === "all") return true;
-  if (set === NORMAL_SET_FILTER) return !item.collectionSet || item.collectionSet === "Canada Circulation";
-  if (set === SPECIAL_SET_FILTER) return item.type === "coin" && item.collectionSet && item.collectionSet !== "Canada Circulation";
+  if (set === NORMAL_SET_FILTER) return item.coinType === "Regular Circulation";
+  if (set === SPECIAL_SET_FILTER) return isCanadianSpecialCoin(item);
   return item.collectionSet === set;
 }
 
@@ -765,6 +763,7 @@ function getFilteredInventory() {
       item.country,
       item.year,
       item.collectionSet,
+      item.coinType,
       item.value,
       item.material,
       item.condition,
@@ -853,7 +852,7 @@ function getCoinFaceDescription(item, side) {
     return "Queen Elizabeth II effigy";
   }
 
-  if (item.collectionSet === "Special Collection") {
+  if (isCanadianSpecialCoin(item)) {
     return item.name;
   }
 
@@ -907,17 +906,11 @@ function getListActionMarkup(item) {
 function isCanadianSpecialCoin(item) {
   return item.type === "coin"
     && item.country === "Canada"
-    && item.collectionSet
-    && item.collectionSet !== "Canada Circulation";
+    && item.coinType === "Special";
 }
 
 function getCoinDisplayName(item) {
-  if (!isCanadianSpecialCoin(item)) return "";
-  const name = label(item.name)
-    .replace(/^Canadian\s+/i, "")
-    .replace(/\s+Coin$/i, "")
-    .trim();
-  return name && name !== "Not listed" ? name : "";
+  return item.type === "coin" ? item.name.trim() : "";
 }
 
 function isSpecialListItem(item) {
@@ -1013,8 +1006,10 @@ function renderListHeader() {
 
 function renderCard(item) {
   const coinDisplayName = getCoinDisplayName(item);
+  const owned = item.status === "owned";
   return `
     <article class="inventory-card ${item.type} ${item.status === "missing" ? "missing" : ""}" data-coin-id="${esc(item.id)}">
+      ${data.signedIn ? `<span role="img" aria-label="${owned ? 'Owned' : 'Missing'}" class="ownership ${owned ? 'owned' : 'absent'}">${owned ? '✓' : '✕'}</span>` : ""}
       <div class="list-row">
         <span class="list-year">${esc(label(item.year))}</span>
         <span class="list-value">${esc(formatValueLabel(item.value))}</span>
@@ -1058,7 +1053,7 @@ function renderOverlayDetails(item) {
       <div><dt>Value</dt><dd>${esc(getDisplayValue(item))}</dd></div>
       <div><dt>Name</dt><dd>${esc(coinDisplayName || item.name)}</dd></div>
       <div><dt>Year</dt><dd>${esc(label(item.year))}</dd></div>
-      <div><dt>Type</dt><dd>${getTypeName(item)}</dd></div>
+      <div><dt>Type</dt><dd>${esc(item.coinType || getTypeName(item))}</dd></div>
       <div><dt>Set</dt><dd>${esc(getSetLabel(item))}</dd></div>
       <div><dt>Material</dt><dd>${esc(getCoinMaterial(item))}</dd></div>
       <div><dt>Condition</dt><dd>${esc(label(item.condition))}</dd></div>
@@ -1308,7 +1303,7 @@ favoritesOnly?.addEventListener('change', () => {
 });
 elements.viewTabs.forEach((tab) => {
   tab.addEventListener("click", () => {
-    const nextView = tab.dataset.view === "missing" ? "missing" : "inventory";
+    const nextView = tab.dataset.view;
     if (nextView === activeView) return;
 
     activeView = nextView;
@@ -1536,7 +1531,6 @@ window.currencyCollectionApp = {
 setupFilters();
 restorePageConfig();
 if (data.added) {
-  activeView = 'inventory';
   resetAllFilters();
   savePageConfig();
 }
@@ -1597,7 +1591,10 @@ if (editor) {
     if (!field('id').value && field('country').value==='Canada') {
       const match=choices.filter(r=>r.name.toLowerCase()===field('name').value.trim().toLowerCase());
       field('catalog').value = year && value && match.length===1 ? match[0].catalog : 'new';
-      if(match.length===1)field('set').value=match[0].collectionSet;
+      if(match.length===1){
+        field('set').value=match[0].collectionSet;
+        field('coinType').value=match[0].coinType;
+      }
     }
   }
   if(data.catalog) for(const key of ['year','value','name'])field(key).addEventListener('input',coinOptions);
@@ -1608,6 +1605,7 @@ if (editor) {
     for (const k of ['id','name','country','year','value','currency','quantity','material','condition','notes','catalog'])
       field(k).value = item?.[k] ?? (k==='quantity'?1:'');
     field('set').value = item?.collectionSet || '';
+    if(data.catalog)field('coinType').value=item?.coinType || 'Regular Circulation';
     if(data.catalog&&!item){
       field('country').value='Canada';
       field('currency').value='CAD';
@@ -1640,6 +1638,7 @@ if (editor) {
     }
     for (const k of ['country','year','name','currency','material','value']) field(k).value=selected[k]||'';
     field('set').value=selected.collectionSet;
+    if(data.catalog)field('coinType').value=selected.coinType;
   };
   editor.onsubmit=e=>{if(e.submitter?.value==='delete'&&!confirm(e.submitter.textContent+'? This hides the item from public view.'))e.preventDefault()};
 }

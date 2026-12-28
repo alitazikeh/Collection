@@ -22,17 +22,20 @@
         </div>
         <div class="title-side">
           <?php if($canAdd): ?><div class="actions"><?php if($editing): ?><button class="collection-tab is-active" id="add"><?=$cat==='coin'?'Add coin':'Add item'?></button><a class="collection-tab" href="<?=$path?>">Exit editing mode</a><?php else: ?><a class="collection-tab is-active" href="<?=$path?>?edit=1">Edit This Collection</a><?php endif ?></div><?php endif ?>
-          <div class="summary-strip" aria-label="Collection summary">
+          <?php if($user): ?><div class="summary-strip" aria-label="Collection summary">
             <span><strong><?=count($items)?></strong> owned</span>
-            <span><strong><?=count($missing)?></strong> missing</span></div>
+            <span><strong><?=count($missing)?></strong> missing</span></div><?php endif ?>
         </div>
       </div>
 
+      <?php if($user): ?>
       <div class="collection-tabs" role="tablist" aria-label="Collection view">
-        <button class="collection-tab is-active" type="button" data-view="inventory" aria-selected="true">Inventory</button>
+        <button class="collection-tab is-active" type="button" data-view="all" aria-selected="true">All <?=h($titles[$path])?></button>
+        <button class="collection-tab" type="button" data-view="inventory" aria-selected="false">Inventory</button>
         <button class="collection-tab" type="button" data-view="missing" aria-selected="false">Missing</button>
       </div>
 
+      <?php endif ?>
       <?php if($editing): ?>
       <form class="inventory-editor edit" action="<?=$path?>?edit=1" id="editor" method="post" enctype="multipart/form-data" hidden>
         <?=$token?><input type="hidden" name="id">
@@ -41,6 +44,7 @@
         <label>Year<input name="year" list="coinYears" placeholder="Select or enter year" required></label>
         <label>Denomination<input name="value" list="coinValues" placeholder="Select or enter value" required></label>
         <label>Coin name<input name="name" list="coinNames" placeholder="Select or enter name" required></label>
+        <label>Coin type<select name="coinType"><option>Regular Circulation</option><option>Special</option></select></label>
         <datalist id="coinYears"></datalist><datalist id="coinValues"></datalist><datalist id="coinNames"></datalist>
         <?php endif ?>
         <label class="wide">Canadian catalog entry<select name="catalog">

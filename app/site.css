@@ -70,4 +70,11 @@ a{color:inherit}
 .card-edit{min-height:32px;font-size:14px;justify-self:center;margin:8px auto}
 #editorHeading{margin:0}
 #editor{scroll-margin-top:16px}
+.inventory-card{position:relative}
+.ownership{position:absolute;top:5px;right:5px;z-index:2;pointer-events:none;display:grid;place-items:center;width:21px;height:21px;background:white;border-radius:50%;font:bold 16px/1 system-ui}
+.ownership.owned{color:#13733e}
+.ownership.absent{color:#ba202a}
+.view-images .coin .item-quick{display:grid;grid-template-columns:1fr auto;gap:5px}
+.coin .item-name{grid-column:1/-1;grid-row:2;white-space:normal;overflow:visible;overflow-wrap:anywhere}
+.collection-tabs{flex-wrap:wrap}
 @media(max-width:620px){.display-options{flex-wrap:wrap}.collection-header .actions{gap:5px}}

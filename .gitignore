@@ -13,3 +13,4 @@
 !/database/schema.sql
 !/database/access.sql
 !/database/coin_images.sql
+!/database/coin_classification.sql

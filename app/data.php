@@ -38,12 +38,16 @@ if($write){
             if(count($matches)>1)stop(422,'Select a specific Canadian catalog variant.');
             $catalog=$matches[0]??'CA-user-'.bin2hex(random_bytes(16));
             if(!$matches){
-                query("INSERT INTO catalog_items(category,catalog_id,name,year_label,collection_set,currency,denomination_cents,design) VALUES('coin',?,?,?,?,'CAD',?,?)",
-                    $catalog,$name,$year,field('set',255),$cents,$name);
+                query("INSERT INTO catalog_items(category,catalog_id,name,year_label,collection_set,currency,denomination_cents,design,commemorative) VALUES('coin',?,?,?,?,'CAD',?,?,?)",
+                    $catalog,$name,$year,field('set',255),$cents,$name,coinTypeFlag());
             }
         }
         $type=$catalog?query('SELECT * FROM catalog_items WHERE category=? AND catalog_id=?',$cat,$catalog)->fetch():null;
         if($catalog&&!$type)stop(422,'Invalid catalog entry.');
+        if($cat==='coin' && $type){
+            query("UPDATE catalog_items SET commemorative=?,collection_set=? WHERE category='coin' AND catalog_id=?",
+                coinTypeFlag(),field('set',255),$catalog);
+        }
         $fields=['country'=>$country,'catalog_id'=>$catalog,'name'=>field('name',255,true),'year_label'=>field('year',64,true),
             'collection_set'=>field('set',255),'quantity'=>$qty,'display_value'=>field('value',128,true),
             'currency'=>field('currency',64),'material'=>field('material',255),'item_condition'=>field('condition',128),
@@ -61,24 +65,30 @@ if($write){
     $_SESSION['notice']=$action==='save'?'Item saved.':($admin?'Moved to deleted items.':'Deletion requested. Hidden until reviewed.');
     go($path.'?edit=1');
 }
+function coinTypeFlag(){
+    return match(post('coinType')){
+        'Regular Circulation'=>0, 'Special'=>1, default=>stop(422,'Select a coin type.')
+    };
+}
 function present($r,$missing=false){
     global $cat,$editing;
     $n=$r['denomination_cents'];
     $value=$r['display_value']??($n>=100?($n/100).' dollar'.($n==100?'':'s'):$n.' cent'.($n==1?'':'s'));
     return ['id'=>$missing?($r['missing_id']??'missing-'.$r['catalog_id']):$r['item_id'],
         'type'=>$cat,'name'=>$r['name'],'country'=>$r['country'],'value'=>$value,'year'=>$r['year_label'],
+        'coinType'=>$cat==='coin' && $r['country']==='Canada' ? ($r['commemorative']?'Special':'Regular Circulation') : null,
         'collectionSet'=>$r['collection_set']??'','condition'=>$r['item_condition']??'','currency'=>$r['currency']??'',
         'quantity'=>$r['quantity']??0,'material'=>$r['material']??'','notes'=>$r['notes']??'',
         'catalog'=>$r['catalog_id'],'variant'=>$r['variant']??'','status'=>$missing?'missing':'owned',
         'editable'=>!$missing&&$editing,'favorite'=>!empty($r['favorite'])];
 }
 $items=[];
-foreach(query('SELECT i.*,c.variant,f.user_id AS favorite FROM inventory_items i
+foreach(query('SELECT i.*,c.variant,c.commemorative,f.user_id AS favorite FROM inventory_items i
  LEFT JOIN catalog_items c USING(category,catalog_id)
  LEFT JOIN favorites f ON f.item_id=i.item_id AND f.category=i.category AND f.user_id=?
  WHERE i.visibility="active" AND i.category=? ORDER BY i.item_id',$user['id']??null,$cat) as $r)$items[$r['item_id']]=present($r);
 $missing=[];
-foreach(query('SELECT * FROM canadian_missing WHERE category=?',$cat) as $r)$missing[]=present($r,true);
+if($user)foreach(query('SELECT * FROM canadian_missing WHERE category=? AND country=?',$cat,'Canada') as $r)$missing[]=present($r,true);
 // Catalog photos travel with the design. Individual photos and edits take precedence.
 if($cat==='coin'){
     $sides=[];
@@ -112,7 +122,12 @@ foreach(query('SELECT item_id,side,change_type,is_generated,source_credit FROM i
     $items[$id][$side.'Description']=$img['source_credit'];
 }
 $catalog=$editing?query('SELECT * FROM catalog_items WHERE category=? ORDER BY year_label,name',$cat)->fetchAll():[];
-$payload=['items'=>array_values($items),'missing'=>$missing,'csrf'=>$csrf,'category'=>$cat,'title'=>$titles[$path],'signedIn'=>(bool)$user,'scope'=>hash('sha256',($user['id']??'guest').$cat)];
+$payload=['items'=>array_values($items),'csrf'=>$csrf,'category'=>$cat,'title'=>$titles[$path],'signedIn'=>(bool)$user,'scope'=>hash('sha256',($user['id']??'guest').$cat)];
+if($user)$payload['missing']=$missing;
+else foreach($payload['items'] as &$guestItem){
+    unset($guestItem['status'],$guestItem['notes'],$guestItem['quantity'],$guestItem['editable'],$guestItem['favorite']);
+}
+unset($guestItem);
 if($editing){
     $payload['added']=$_SESSION['added'][$cat]??null;
     unset($_SESSION['added'][$cat]);
