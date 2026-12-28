@@ -57,23 +57,30 @@
         <label><?=$key==='set'?'Collection set':ucfirst($key)?><input name="<?=$key?>" <?=in_array($key,['name','country','year','value','quantity'])?'required':''?> <?=$key==='quantity'?'type="number" min="1" value="1"':'type="text"'?>></label>
         <?php endforeach ?>
         <label class="wide">Notes<textarea name="notes" maxlength="4000"></textarea></label>
+        <div class="wide image-pair">
         <?php foreach(['front','back'] as $side): ?>
-        <fieldset class="image-field"><legend><?=ucfirst($side)?> image</legend>
-        <img id="<?=$side?>Preview" hidden alt="<?=ucfirst($side)?> preview">
-        <label>Upload up to 2 MB<input type="file" name="<?=$side?>" accept="image/png,image/jpeg,image/webp"></label>
-        <label>Image action<select name="<?=$side?>_mode"><option value="keep">Keep or replace with upload</option><option value="remove">Remove image</option><option value="original">Restore original mapping</option></select></label>
-        <label>Upload credit<input name="<?=$side?>_credit" maxlength="255"></label>
-        <label class="check"><input type="checkbox" name="<?=$side?>_generated" value="1"> Generated image</label>
+        <fieldset class="image-field" data-side="<?=$side?>"><legend><?=ucfirst($side)?> Image</legend>
+        <div class="image-pair">
+          <div>Current<img class="current" hidden alt="Current <?=$side?>"><small>No image</small></div>
+          <div>New<img class="pending" hidden alt="New <?=$side?>"><small>No replacement</small></div>
+        </div>
+        <label class="dropzone">Drop a JPEG, PNG or WebP here
+          <input type="file" aria-label="Choose <?=$side?> image" accept="image/png,image/jpeg,image/webp">
+        </label>
+        <small role="status">Up to 2 MB per saved image</small>
+        <div class="actions"><button type="button" class="collection-tab edit-image" disabled>Edit Image</button>
+        <button type="button" class="collection-tab discard" hidden>Discard replacement</button></div>
         </fieldset>
         <?php endforeach ?>
-        <div class="wide actions"><button name="action" value="save" class="collection-tab is-active">Save to Inventory</button>
+        </div>
+        <div class="wide actions"><button name="action" value="save" class="collection-tab is-active">Add to Inventory</button>
         <button type="button" id="cancel" class="collection-tab">Cancel</button>
-        <button name="action" value="delete" class="collection-tab danger" formnovalidate hidden><?=$admin?'Move to deleted items':'Request deletion'?></button></div>
+        <button name="action" value="delete" class="collection-tab danger" formnovalidate hidden>Move to deleted items</button></div>
       </form>
+      <?php require __DIR__.'/image-editor.php'; ?>
       <?php endif ?>
 
       <div class="display-options" aria-label="Result view">
-        <?php if($user): ?><label id="favoritesLabel"><input type="checkbox" id="favoritesOnly"> Favorites only</label><?php endif ?>
         <span>View</span>
         <button class="view-option is-active" type="button" data-card-view="images" aria-pressed="true">Image</button>
         <button class="view-option" type="button" data-card-view="list" aria-pressed="false">List</button>
@@ -164,6 +171,7 @@
     </div>
   </div>
   <script type="application/json" id="data"><?=json_encode($payload,JSON_HEX_TAG|JSON_THROW_ON_ERROR)?></script>
+  <?php if($editing): ?><script src="<?=h($path)?>?edit=1&amp;asset=image-editor.js"></script><?php endif ?>
   <script src="/collection.js"></script>
 </body>
 </html>

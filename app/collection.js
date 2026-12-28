@@ -11,7 +11,6 @@ const SPECIAL_SET_FILTER = "__all_special_coins";
 
 let visibleCount = PAGE_SIZE;
 let currentFilteredInventory = [];
-const favoritesOnly = document.getElementById('favoritesOnly');
 let activeView = data.signedIn ? "all" : "inventory";
 let cardView = "images";
 let sortState = {
@@ -523,7 +522,6 @@ function matchesCountrySelection(item, selection) {
 
 function getActiveItems() {
   if (activeView === "missing") return missingCoins;
-  if (favoritesOnly?.checked) return inventory.filter(item => favorites.has(item.id));
   return activeView === "all" ? inventory.concat(missingCoins) : inventory;
 }
 
@@ -534,7 +532,6 @@ function updateInventoryTitle() {
 }
 
 function updateViewTabs() {
-  if (favoritesOnly) document.getElementById('favoritesLabel').hidden = activeView === 'missing';
   elements.viewTabs.forEach((tab) => {
     const isActive = tab.dataset.view === activeView;
     tab.classList.toggle("is-active", isActive);
@@ -910,7 +907,7 @@ function isCanadianSpecialCoin(item) {
 }
 
 function getCoinDisplayName(item) {
-  return item.type === "coin" ? item.name.trim() : "";
+  return item.type === "coin" && item.coinType !== "Regular Circulation" ? item.name.trim() : "";
 }
 
 function isSpecialListItem(item) {
@@ -1245,7 +1242,6 @@ function renderInventory(resetVisible = true) {
 }
 
 function resetAllFilters() {
-  if (favoritesOnly) favoritesOnly.checked = false;
   if (data.category === "coin") elements.valueFilter.value = "all";
   elements.searchFilter.value = "";
   elements.typeFilter.value = data.category;
@@ -1297,17 +1293,12 @@ function handleFilterChange(event) {
 
 
 
-favoritesOnly?.addEventListener('change', () => {
-  refreshInventoryControls();
-  renderInventory();
-});
 elements.viewTabs.forEach((tab) => {
   tab.addEventListener("click", () => {
     const nextView = tab.dataset.view;
     if (nextView === activeView) return;
 
     activeView = nextView;
-    if (favoritesOnly) favoritesOnly.checked = false;
     elements.searchFilter.value = "";
     elements.valueFilter.value = elements.setFilter.value = "all";
     visibleCount = PAGE_SIZE;
@@ -1530,7 +1521,7 @@ window.currencyCollectionApp = {
 };
 setupFilters();
 restorePageConfig();
-if (data.added) {
+if (data.added || (data.replaced && !getFilteredInventory().some(i => i.id === data.replaced))) {
   resetAllFilters();
   savePageConfig();
 }
@@ -1540,8 +1531,15 @@ refreshValueOptions();
 refreshSetOptions();
 
 updateSortButtons();
+if (data.replaced) {
+  cardView = "images";
+  visibleCount = Math.max(visibleCount, getFilteredInventory().findIndex(i => i.id === data.replaced) + 1);
+}
 updateCardView();
 renderInventory(false);
+if (data.replaced) {
+  elements.grid.querySelector('[data-coin-id="' + CSS.escape(data.replaced) + '"]')?.scrollIntoView({block:'center'});
+}
 
 
 
@@ -1565,12 +1563,7 @@ window.addEventListener('inventory:favorite-toggle', async ({detail:{id}}) => {
     if (response.status === 401) return location.reload();
     if (response.status !== 204) throw Error();
     if (on) favorites.add(id); else favorites.delete(id);
-    if (favoritesOnly?.checked && !on) {
-      closeCoinOverlay();
-      refreshInventoryControls();
-      renderInventory();
-    }
-    else if (overlayItem) renderOverlayDetails(overlayItem);
+    if (overlayItem) renderOverlayDetails(overlayItem);
   } catch { alert('Unable to save favorite. Reload and try again.'); }
   finally { if (button) button.disabled = false; }
 });
@@ -1612,11 +1605,8 @@ if (editor) {
       document.getElementById('editorHeading').textContent='Add coin';
     }
     coinOptions();
-    for (const side of ['front','back']) {
-      const img = document.getElementById(side+'Preview');
-      img.hidden = !item?.[side+'Image'];
-      if (img.hidden) img.removeAttribute('src'); else img.src=item[side+'Image'];
-    }
+    imageFields.load(item);
+    editor.querySelector('[value=save]').textContent = item ? 'Save Changes' : 'Add to Inventory';
     editor.querySelector('[value=delete]').hidden = !item;
     editor.hidden = false;
     editor.scrollIntoView({block:'start'});
@@ -1626,7 +1616,7 @@ if (editor) {
     if (e.target.matches('.card-edit')) editItem(getItemById(e.target.closest('article').dataset.coinId));
   });
   document.getElementById('add').onclick=()=>editItem(null);
-  document.getElementById('cancel').onclick=()=>editor.hidden=true;
+  document.getElementById('cancel').onclick=()=>{imageFields.load(null);editor.reset();editor.hidden=true};
   elements.overlayDetails.addEventListener('click', e=>{if(e.target.id==='edit')editItem(overlayItem)});
   field('catalog').onchange=()=>{
     const selected = (data.catalog || [...missingCoins,...inventory]).find(i=>i.catalog===field('catalog').value);
@@ -1640,5 +1630,10 @@ if (editor) {
     field('set').value=selected.collectionSet;
     if(data.catalog)field('coinType').value=selected.coinType;
   };
-  editor.onsubmit=e=>{if(e.submitter?.value==='delete'&&!confirm(e.submitter.textContent+'? This hides the item from public view.'))e.preventDefault()};
+  editor.onsubmit=e=>{
+    if(e.submitter?.value==='delete'){
+      const message = document.querySelector('a[href="/admin"]') ? 'Move to deleted items?' : 'Request deletion for administrator approval?';
+      if(!confirm(message+' This hides the item from public view.'))e.preventDefault();
+    }else if(!imageFields.ready())e.preventDefault();
+  };
 }

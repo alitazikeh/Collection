@@ -62,6 +62,7 @@ if($write){
     }else stop(400);
     $pdo->commit();
     if($action==='save'&&!$old)$_SESSION['added'][$cat]=$id;
+    if($action==='save'&&$replaced)$_SESSION['replaced'][$cat]=$id;
     $_SESSION['notice']=$action==='save'?'Item saved.':($admin?'Moved to deleted items.':'Deletion requested. Hidden until reviewed.');
     go($path.'?edit=1');
 }
@@ -113,11 +114,11 @@ foreach(query('SELECT item_id,side,description,is_generated FROM item_images WHE
     $items[$id][$side.'Description']=$img['description'];
     $items[$id][$side.'Generated']=$img['is_generated'];
 }
-foreach(query('SELECT item_id,side,change_type,is_generated,source_credit FROM image_changes WHERE change_id IN
+foreach(query('SELECT change_id,item_id,side,change_type,is_generated,source_credit FROM image_changes WHERE change_id IN
  (SELECT MAX(change_id) FROM image_changes WHERE category=? GROUP BY item_id,side)',$cat) as $img){
     $id=$img['item_id'];$side=$img['side'];
     if(!isset($items[$id])||$img['change_type']==='original')continue;
-    $items[$id][$side.'Image']=$img['change_type']==='remove'?'':'/image?'.http_build_query(['category'=>$cat,'id'=>$id,'side'=>$side]);
+    $items[$id][$side.'Image']=$img['change_type']==='remove'?'':'/image?'.http_build_query(['category'=>$cat,'id'=>$id,'side'=>$side,'v'=>$img['change_id']]);
     $items[$id][$side.'Generated']=$img['is_generated'];
     $items[$id][$side.'Description']=$img['source_credit'];
 }
@@ -130,6 +131,7 @@ else foreach($payload['items'] as &$guestItem){
 unset($guestItem);
 if($editing){
     $payload['added']=$_SESSION['added'][$cat]??null;
-    unset($_SESSION['added'][$cat]);
+    $payload['replaced']=$_SESSION['replaced'][$cat]??null;
+    unset($_SESSION['added'][$cat],$_SESSION['replaced'][$cat]);
     if($cat==='coin')$payload['catalog']=array_map(fn($r)=>present($r,true),$catalog);
 }

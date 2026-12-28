@@ -5,7 +5,7 @@ header_remove('X-Powered-By');
 header('Cache-Control: private, no-store');
 header('X-Content-Type-Options: nosniff');
 header('Referrer-Policy: no-referrer');
-header("Content-Security-Policy: default-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' https://flagcdn.com; form-action 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'");
+header("Content-Security-Policy: default-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' blob: https://flagcdn.com; form-action 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'");
 function stop(int $code, string $msg='Unavailable'): never { http_response_code($code); exit($msg); }
 function go(string $url): never { header('Location: '.$url,true,303);exit; }
 function h($v){return htmlspecialchars((string)$v,ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8');}
@@ -91,6 +91,12 @@ if(in_array($path,['/banknote','/coin'],true)){
     $cat=substr($path,1);
     $canAdd=$admin||(($user['role_name']??null)==='contributor'&&$user['edit_category']===$cat);
     $editing=$canAdd&&($_GET['edit']??'')==='1';
+    if(!$write&&($_GET['asset']??'')==='image-editor.js'){
+        if(!$editing)stop(403);
+        header('Content-Type: text/javascript; charset=utf-8');
+        readfile("$base/app/image-editor.js");
+        exit;
+    }
     require "$base/app/data.php";
     require "$base/app/collection.php";
     exit;
