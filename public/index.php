@@ -25,7 +25,15 @@ if(in_array($path,['/styles.css','/site.css','/collection.js'],true)){
     header('Content-Type: '.(str_ends_with($path,'.css')?'text/css':'text/javascript').'; charset=utf-8');
     readfile($base.($path==='/styles.css'?'/css':'/app').$path);exit;
 }
-if($path==='/home.png'){header("Content-Type: image/png");readfile("$base/app/home.png");exit;}
+if($path==='/home.png'){
+    $file="$base/app/home.png";
+    $etag='"'.filemtime($file).'-'.filesize($file).'"';
+    header('Content-Type: image/png');
+    header('Cache-Control: private, no-cache');
+    header('ETag: '.$etag);
+    if(($_SERVER['HTTP_IF_NONE_MATCH']??'')===$etag){http_response_code(304);exit;}
+    readfile($file);exit;
+}
 if(!str_starts_with((string)getenv('MC_DSN'),'mysql:') ||
    (string)getenv('MC_USER')==='' || (string)getenv('MC_PASSWORD')===''){
     stop(503,'Collection temporarily unavailable.');
@@ -63,7 +71,9 @@ if($isAuth){
     if($write){
         $email=strtolower(trim(post('email')));
         $pw=post('password');
-        $key=hash('sha256',$_SERVER['REMOTE_ADDR'].'|'.$path);
+        // Keep loopback test servers from consuming the preview's login allowance.
+        $scope=$local?'|preview:'.(int)$_SERVER['SERVER_PORT']:'';
+        $key=hash('sha256',$_SERVER['REMOTE_ADDR'].'|'.$path.$scope);
         $limit=fopen(sys_get_temp_dir().'/mc-limit-'.$key,'c+');
         if(!flock($limit,LOCK_EX))stop(503);
         $hits=array_filter(json_decode(stream_get_contents($limit),true)?:[],fn($t)=>$t>time()-600);
@@ -81,7 +91,7 @@ if($isAuth){
 }
 if($write&&!$user&&!$isAuth)stop(401,'Sign in required.');
 if($path==='/image'){require "$base/app/image.php";exit;}
-$account=$user?'<a class="collection-tab" href="/profile">Profile</a>'.($admin?'<a class="collection-tab" href="/admin">Admin</a>':'').'<form method="post" action="/logout">'.$token.'<button class="collection-tab">Log out</button></form>':'<a class="collection-tab is-active" href="/login?next='.rawurlencode($path).'">Login</a>';
+$account=$user?'<a class="collection-tab" href="/profile">Profile</a>'.'<form method="post" action="/logout">'.$token.'<button class="collection-tab">Log out</button></form>':'<a class="collection-tab is-active" href="/login?next='.rawurlencode($path).'">Login</a>';
 if(in_array($path,['/profile','/admin'],true)){
     if(!$user)go('/login');
     if($path==='/admin'&&!$admin)stop(403);
@@ -90,11 +100,18 @@ if(in_array($path,['/profile','/admin'],true)){
 if(in_array($path,['/banknote','/coin'],true)){
     $cat=substr($path,1);
     $canAdd=$admin||(($user['role_name']??null)==='contributor'&&$user['edit_category']===$cat);
-    $editing=$canAdd&&($_GET['edit']??'')==='1';
-    if(!$write&&($_GET['asset']??'')==='image-editor.js'){
+    $editing=$canAdd;
+    $asset=$_GET['asset']??'';
+    if(!$write && in_array($asset,['image-editor.js','webp-worker.js','webp_enc.js','webp_enc.wasm','meta.js'],true)){
         if(!$editing)stop(403);
-        header('Content-Type: text/javascript; charset=utf-8');
-        readfile("$base/app/image-editor.js");
+        session_write_close();
+        if($asset==='webp-worker.js'){
+            // Only the isolated encoder worker needs permission to compile WebAssembly.
+            header("Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'");
+        }
+        $dir=in_array($asset,['image-editor.js','webp-worker.js'],true)?'app':'app/vendor/jsquash-webp';
+        header('Content-Type: '.($asset==='webp_enc.wasm'?'application/wasm':'text/javascript; charset=utf-8'));
+        readfile("$base/$dir/$asset");
         exit;
     }
     require "$base/app/data.php";

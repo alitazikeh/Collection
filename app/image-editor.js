@@ -21,14 +21,15 @@ const imageFields = (() => {
     if (file) img.src = URL.createObjectURL(file);
     else img.removeAttribute('src');
   }
+  const optimizeHint='Use Edit Image → Optimize Image → Recommended Optimization before saving (2 MB max).';
   function update(s,file,source=file,settings=null) {
     s.version++;
-    Object.assign(s,{file,source,settings,busy:false});
+    Object.assign(s,{file,source,settings,busy:false,needsResize:false});
     preview(s.pending,file);
     s.input.value = '';
     s.edit.disabled = !file && s.current.hidden;
     s.discard.hidden = !file;
-    s.message.textContent = file ? size(file) + (file.size>limit ? ' — optimize to 2 MB or less before saving.' : ' — ready to replace on save.') : 'Up to 2 MB per saved image';
+    s.message.textContent = file ? size(file) + (file.size>limit ? ' — '+optimizeHint : ' — ready to replace on save.') : 'Choose up to 24 MB. Save up to 2 MB per side.';
   }
   function load(item) {
     for(const s of sides){
@@ -39,18 +40,38 @@ const imageFields = (() => {
       update(s,null);
     }
   }
+  async function decodeImage(file){
+    if(typeof createImageBitmap==='function'){
+      try{return await createImageBitmap(file)}catch{/* Try the browser's normal image decoder. */}
+    }
+    const image=new Image();
+    const url=URL.createObjectURL(file);
+    try{
+      image.src=url;
+      await image.decode();
+      return image;
+    }finally{URL.revokeObjectURL(url)}
+  }
   async function select(s,file) {
     if(!file)return;
     const version = ++s.version;
     s.busy = s.edit.disabled = true;
     try{
+      if((!file.type||file.type==='application/octet-stream') && /\.webp$/i.test(file.name)){
+        file=file.slice(0,file.size,'image/webp');
+      }
       if(!/^image\/(png|jpeg|webp)$/.test(file.type)||file.size>24*1024*1024)
         throw Error('Choose a JPEG, PNG or WebP up to 24 MB.');
-      const bitmap = await createImageBitmap(file);
-      const valid = validDimensions(bitmap.width,bitmap.height);
-      bitmap.close();
-      if(!valid)throw Error('Choose up to 16 megapixels and 8192 px per edge.');
-      if(version===s.version)update(s,file);
+      const bitmap = await decodeImage(file);
+      const valid = bitmap.width*bitmap.height<=64000000 && Math.max(bitmap.width,bitmap.height)<=16384;
+      const needsResize=!validDimensions(bitmap.width,bitmap.height);
+      bitmap.close?.();
+      if(!valid)throw Error('Choose up to 64 megapixels and 16384 px per edge.');
+      if(version===s.version){
+        update(s,file);
+        s.needsResize=needsResize;
+        if(needsResize)s.message.textContent=size(file)+' — '+optimizeHint;
+      }
     }catch(e){
       if(version!==s.version)return;
       s.busy=false;
@@ -80,9 +101,9 @@ const imageFields = (() => {
     }
   });
   function ready(){
-    const invalid=sides.find(s=>s.busy||s.file?.size>limit);
+    const invalid=sides.find(s=>s.busy||s.needsResize||s.file?.size>limit);
     if(!invalid)return true;
-    invalid.message.textContent=invalid.busy?'Please wait for the preview.':'Optimize to 2 MB or less before saving.';
+    invalid.message.textContent=invalid.busy?'Please wait for the preview.':optimizeHint;
     invalid.field.scrollIntoView({block:'center'});
     return false;
   }
@@ -117,7 +138,7 @@ const imageFields = (() => {
     return end;
   }
 
-  let active, original, bitmap, rotation, crop, cut, result, timer, generation=0;
+  let active, original, bitmap, rotation, crop, circle, cut, result, timer, generation=0;
   const before=$('sourceView'), after=$('outputView');
   function fit(){
     if(!dialog.open||!bitmap)return;
@@ -128,12 +149,14 @@ const imageFields = (() => {
   }
   new ResizeObserver(fit).observe(stage.parentElement);
   function draw(){
-    before.width=rotation%2?bitmap.height:bitmap.width;
-    before.height=rotation%2?bitmap.width:bitmap.height;
+    const scale=Math.min(1,8192/Math.max(bitmap.width,bitmap.height),Math.sqrt(16000000/(bitmap.width*bitmap.height)));
+    const w=Math.max(1,Math.floor(bitmap.width*scale)),h=Math.max(1,Math.floor(bitmap.height*scale));
+    before.width=rotation%2?h:w;
+    before.height=rotation%2?w:h;
     const ctx=before.getContext('2d');
     ctx.translate(before.width/2,before.height/2);
     ctx.rotate(rotation*Math.PI/2);
-    ctx.drawImage(bitmap,-bitmap.width/2,-bitmap.height/2);
+    ctx.drawImage(bitmap,-w/2,-h/2,w,h);
     fit();
   }
   function showCrop(){
@@ -143,7 +166,7 @@ const imageFields = (() => {
     $('cropZoom').value=Math.min(before.width/w,before.height/h);
   }
   function settings(){
-    return {rotation,crop:{...crop},cut,threshold:tolerance.value,w:+width.value,h:+height.value,
+    return {rotation,crop:{...crop},circle,cut,threshold:tolerance.value,w:+width.value,h:+height.value,
       format:format.value,q:quality.value,locked:lock.checked};
   }
   function reset(saved){
@@ -155,6 +178,7 @@ const imageFields = (() => {
     format.value=saved?.format??'WebP';
     quality.value=saved?.q??90;
     lock.checked=saved?.locked??true;
+    setShape(saved?.circle??false);
     width.value=saved?.w??crop.w;
     height.value=saved?.h??crop.h;
     toggle('cropTool',false);
@@ -174,21 +198,69 @@ const imageFields = (() => {
         if(!response.ok)throw Error();
         file=await response.blob();
       }
-      const decoded=await createImageBitmap(file);
-      if(version!==s.version||dialog.open){decoded.close();return}
-      if(!validDimensions(decoded.width,decoded.height)){decoded.close();throw Error()}
+      const decoded=await decodeImage(file);
+      if(version!==s.version||dialog.open){decoded.close?.();return}
       active=s;bitmap=decoded;original=file;
       $('photoTitle').textContent=s.side==='front'?'Edit Front Image':'Edit Back Image';
       $('beforeInfo').textContent=bitmap.width+' × '+bitmap.height+' · '+size(original);
       dialog.showModal();
       dialog.scrollTop=0;
       reset(s.settings);
+      if(s.needsResize || s.file?.size>limit)expand('optimize',true);
     }catch{
       if(version===s.version)s.message.textContent='Cannot open this image. Check the format and dimensions.';
     }finally{
       if(version===s.version)s.busy=s.edit.disabled=false;
     }
   }
+  // Only load the local encoder when native canvas export can't produce WebP.
+  // Serialize fallback jobs so dragging a crop never queues full-size pixel buffers.
+  let worker, pending, nativeWebP;
+  function stopWorker(){
+    worker?.terminate();
+    worker=null;
+    pending?.(null);
+  }
+  function webpFallback(ctx,w,h,quality){
+    return new Promise(resolve=>{
+      const done=blob=>{
+        clearTimeout(timeout);
+        pending=null;
+        resolve(blob);
+      };
+      pending=done;
+      const timeout=setTimeout(stopWorker,60000);
+      try{
+        worker ??= new Worker(location.pathname+'?edit=1&asset=webp-worker.js',{type:'module'});
+        worker.onmessage=e=>done(e.data);
+        worker.onerror=worker.onmessageerror=stopWorker;
+        const pixels=ctx.getImageData(0,0,w,h).data;
+        worker.postMessage({pixels,width:w,height:h,quality},[pixels.buffer]);
+      }catch{stopWorker()}
+    });
+  }
+  const exportCanvas=(canvas,mime,q)=>new Promise(resolve=>canvas.toBlob(resolve,mime,q/100));
+  async function outputBlob(ctx,kind,q,token){
+    const canvas=ctx.canvas;
+    const mime='image/'+kind.toLowerCase();
+    if(kind!=='WebP')return exportCanvas(canvas,mime,q);
+    if(nativeWebP===undefined){
+      const probe=document.createElement('canvas');
+      probe.width=probe.height=1;
+      nativeWebP=(await exportCanvas(probe,mime,q).catch(()=>null))?.type===mime;
+    }
+    if(token!==generation)return;
+    if(nativeWebP){
+      const blob=await exportCanvas(canvas,mime,q).catch(()=>null);
+      if(blob?.type===mime)return blob;
+    }
+    if(token!==generation)return;
+    const blob=await webpFallback(ctx,canvas.width,canvas.height,q);
+    if(blob || token!==generation)return blob;
+    // Keep editing usable even when the browser also blocks WebAssembly.
+    return exportCanvas(canvas,'image/png',q);
+  }
+  let encoding=Promise.resolve();
   function schedule(recommended=false){
     clearTimeout(timer);
     const token=++generation;
@@ -199,41 +271,69 @@ const imageFields = (() => {
     $('recommend').setAttribute('aria-pressed',String(recommended));
     status.textContent='Preparing preview…';
     $('afterInfo').textContent='';
-    timer=setTimeout(()=>encode(token,recommended),100);
+    timer=setTimeout(()=>{
+      encoding=encoding.then(()=>token===generation ? encode(token,recommended) : undefined);
+    },100);
   }
   async function encode(token,recommended){
-    const {w,h,q,format:kind,threshold}=settings();
+    const {w,h,q,format:requested,threshold}=settings();
+    let kind=requested;
     const canvas=document.createElement('canvas');
     try{
       if(!validDimensions(w,h))throw Error('Use whole pixels up to 8192 per edge and 16 megapixels.');
       canvas.width=w;canvas.height=h;
-      const ctx=canvas.getContext('2d',{willReadFrequently:cut});
+      const ctx=canvas.getContext('2d',{willReadFrequently:cut||nativeWebP===false});
+      if(!ctx)throw Error('Not enough memory. Try smaller dimensions.');
       ctx.imageSmoothingQuality='high';
       ctx.drawImage(before,crop.x,crop.y,crop.w,crop.h,0,0,w,h);
       const removed=cut?removeBackground(ctx,w,h,+threshold):0;
+      if(circle){
+        // Flood fill needs the original corners. Apply the circular mask afterwards.
+        ctx.globalCompositeOperation='destination-in';
+        ctx.beginPath();
+        ctx.arc(w/2,h/2,w/2,0,Math.PI*2);
+        ctx.fill();
+      }
       if(kind==='JPEG'){
         ctx.globalCompositeOperation='destination-over';
         ctx.fillStyle='white';ctx.fillRect(0,0,w,h);
       }
-      const mime='image/'+kind.toLowerCase();
-      const blob=await new Promise(resolve=>canvas.toBlob(resolve,mime,q/100));
+      const blob=await outputBlob(ctx,requested,q,token);
       if(token!==generation)return;
-      if(!blob||blob.type!==mime)throw Error(kind+' encoding unavailable. Choose another format under Advanced Optimization.');
-      if(recommended&&blob.size>limit){
-        width.value=Math.max(1,Math.round(w*.82));
-        height.value=Math.max(1,Math.round(h*.82));
-        schedule(true);
-        return;
+      if(requested==='WebP' && blob?.type==='image/png')kind='PNG';
+      if(!blob||blob.type!=='image/'+kind.toLowerCase())throw Error('Cannot create this output. Try a smaller size.');
+      const baseline=active.file||original;
+      if(recommended){
+        const target=100*1024;
+        if(blob.size>target && Math.max(w,h)>128){
+          const factor=clamp(Math.sqrt(target/blob.size)*.96,.45,.92);
+          width.value=Math.max(1,Math.floor(w*factor));
+          height.value=Math.max(1,Math.floor(h*factor));
+          schedule(true);
+          return;
+        }
+        if(blob.size>=baseline.size){
+          preview(after,baseline);
+          $('afterInfo').textContent='Unchanged · '+size(baseline);
+          status.textContent='Optimization would not reduce the file size. Keep the current image or try Advanced Optimization.';
+          return;
+        }
+      }
+      if(requested!==kind){
+        format.value=kind;
+        quality.disabled=true;
+        $('qualityLabel').textContent='Lossless';
       }
       preview(after,blob);
       await after.decode();
       if(token!==generation)return;
-      const delta=100*(1-blob.size/original.size);
+      const delta=100*(1-blob.size/(recommended?baseline:original).size);
       $('afterInfo').textContent=w+' × '+h+' · '+kind+' · '+size(blob)+' · '+Math.abs(delta).toFixed(1)+'% '+(delta<0?'larger':'smaller');
       status.textContent=blob.size>limit?'Over 2 MB. Reduce dimensions or quality.':
         cut&&removed===w*h?'Entire image removed. Lower the tolerance.':
         kind==='JPEG'?'JPEG uses white instead of transparency.':
         cut&&!removed?'No matching border pixels. Adjust tolerance.':'Changes stay on this device until you save the item.';
+      if(requested!==kind)status.textContent='WebP unavailable. Using PNG. '+status.textContent;
       if(blob.size<=limit&&(!cut||removed<w*h)){result=blob;apply.disabled=false}
     }catch(e){
       if(token===generation){preview(after,null);status.textContent=e.message}
@@ -247,7 +347,8 @@ const imageFields = (() => {
   $('photoCancel').onclick=()=>dialog.close();
   dialog.onclose=()=>{
     clearTimeout(timer);generation++;
-    bitmap?.close();
+    stopWorker();
+    bitmap?.close?.();
     active=original=bitmap=result=null;
     before.width=before.height=1;
     preview(after,null);
@@ -272,7 +373,7 @@ const imageFields = (() => {
     const ratio=Math.min(1,max/Math.max(crop.w,crop.h));
     width.value=Math.max(1,Math.round(crop.w*ratio));
     height.value=Math.max(1,Math.round(crop.h*ratio));
-    lock.checked=true;quality.value=90;format.value='WebP';
+    lock.checked=true;quality.value=82;format.value='WebP';
     schedule(true);
   };
   function naturalSize(){
@@ -295,6 +396,26 @@ const imageFields = (() => {
   }
   $('turnLeft').onclick=()=>turn(-1);
   $('turnRight').onclick=()=>turn(1);
+  function setShape(round){
+    circle=round;
+    bounds.classList.toggle('circle',round);
+    $('roundCrop').setAttribute('aria-pressed',String(round));
+    $('rectCrop').setAttribute('aria-pressed',String(!round));
+    lock.disabled=round;
+    if(round)lock.checked=true;
+  }
+  function chooseShape(round){
+    if(circle===round)return;
+    setShape(round);
+    const {x,y,w,h}=crop;
+    if(round){
+      const d=Math.min(w,h);
+      setCrop(x+(w-d)/2,y+(h-d)/2,d,d);
+    }else schedule();
+    bounds.focus({preventScroll:true});
+  }
+  $('roundCrop').onclick=()=>chooseShape(true);
+  $('rectCrop').onclick=()=>chooseShape(false);
   function setCrop(x,y,w,h){
     w=clamp(Math.round(w),1,before.width);h=clamp(Math.round(h),1,before.height);
     crop={x:clamp(Math.round(x),0,before.width-w),y:clamp(Math.round(y),0,before.height-h),w,h};
@@ -302,17 +423,19 @@ const imageFields = (() => {
     naturalSize();
   }
   $('cropZoom').oninput=e=>{
-    const w=before.width/e.target.value,h=before.height/e.target.value;
+    const d=Math.min(before.width,before.height);
+    const w=(circle?d:before.width)/e.target.value,h=(circle?d:before.height)/e.target.value;
     setCrop(crop.x+(crop.w-w)/2,crop.y+(crop.h-h)/2,w,h);
   };
   let drag;
   bounds.onpointerdown=e=>{
+    if(!e.isPrimary)return;
     e.preventDefault();bounds.setPointerCapture(e.pointerId);
     drag={...crop,corner:e.target.dataset.corner,startX:e.clientX,startY:e.clientY};
   };
   bounds.onlostpointercapture=()=>drag=null;
   bounds.onpointermove=e=>{
-    if(!drag||!bounds.hasPointerCapture(e.pointerId))return;
+    if(!e.isPrimary||!drag||!bounds.hasPointerCapture(e.pointerId))return;
     const {x,y,w,h,corner,startX,startY}=drag;
     const dx=(e.clientX-startX)*before.width/stage.clientWidth;
     const dy=(e.clientY-startY)*before.height/stage.clientHeight;
@@ -320,14 +443,21 @@ const imageFields = (() => {
     const left=corner.endsWith('w'),top=corner.startsWith('n');
     const newW=clamp(w+(left?-dx:dx),1,left?x+w:before.width-x);
     const newH=clamp(h+(top?-dy:dy),1,top?y+h:before.height-y);
-    setCrop(left?x+w-newW:x,top?y+h-newH:y,newW,newH);
+    if(circle){
+      const delta=Math.abs(dx)>Math.abs(dy)?(left?-dx:dx):(top?-dy:dy);
+      const d=clamp(Math.round(w+delta),1,Math.min(left?x+w:before.width-x,top?y+h:before.height-y));
+      setCrop(left?x+w-d:x,top?y+h-d:y,d,d);
+    }else setCrop(left?x+w-newW:x,top?y+h-newH:y,newW,newH);
   };
   bounds.onkeydown=e=>{
     const direction={ArrowUp:[0,-1],ArrowDown:[0,1],ArrowLeft:[-1,0],ArrowRight:[1,0]}[e.key];
     if(!direction)return;
     e.preventDefault();
     const [dx,dy]=direction,{x,y,w,h}=crop;
-    if(e.shiftKey)setCrop(x,y,w+dx,h+dy);
+    if(e.shiftKey && circle){
+      const d=clamp(w+dx+dy,1,Math.min(before.width-x,before.height-y));
+      setCrop(x,y,d,d);
+    }else if(e.shiftKey)setCrop(x,y,w+dx,h+dy);
     else setCrop(x+dx,y+dy,w,h);
   };
   return {load,ready};

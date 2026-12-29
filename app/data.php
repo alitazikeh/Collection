@@ -8,14 +8,29 @@ if($write){
     $id=post('id');
     $action=post('action');
     $pdo->beginTransaction();
-    $old=query('SELECT created_by FROM inventory_items WHERE category=? AND item_id=? AND visibility="active" FOR UPDATE',$cat,$id)->fetch();
+    $old=query('SELECT created_by,original_metadata FROM inventory_items WHERE category=? AND item_id=? AND visibility="active" FOR UPDATE',$cat,$id)->fetch();
     if($action==='favorite'&&$old){
         if(post('on')==='1')query('INSERT INTO favorites(user_id,category,item_id) VALUES(?,?,?) ON DUPLICATE KEY UPDATE user_id=VALUES(user_id)',$user['id'],$cat,$id);
         else query('DELETE FROM favorites WHERE user_id=? AND category=? AND item_id=?',$user['id'],$cat,$id);
         $pdo->commit();http_response_code(204);exit;
     }
-    if(!$editing||($id!==''&&!$old))stop(403);
-    if($action==='delete'&&$old){
+    if(!$editing)stop(403);
+    $isMissing=post('recordType')==='missing';
+    if($isMissing){
+        if($action!=='save')stop(403);
+        $catalog=field('catalog',191,true);
+        $entry=query("SELECT * FROM catalog_items WHERE category=? AND catalog_id=? FOR UPDATE",$cat,$catalog)->fetch();
+        if(!$entry || $id!==($entry['missing_id']??'missing-'.$catalog) ||
+            !query('SELECT 1 FROM canadian_missing WHERE category=? AND catalog_id=?',$cat,$catalog)->fetchColumn())
+            stop(409,'This item is no longer missing. Refresh the collection.');
+        $details=['name'=>field('name',255,true),'year_label'=>field('year',64,true),
+            'collection_set'=>field('set',255),'currency'=>field('currency',64),'material'=>field('material',255)];
+        if($cat==='coin')$details['commemorative']=coinTypeFlag();
+        $pairs=implode(',',array_map(fn($k)=>"$k=?",array_keys($details)));
+        query("UPDATE catalog_items SET $pairs WHERE category=? AND catalog_id=?",...array_merge(array_values($details),[$cat,$catalog]));
+        require "$base/app/upload.php";
+    }elseif($id!==''&&!$old)stop(403);
+    elseif($action==='delete'&&$old){
         query('UPDATE inventory_items SET visibility=? WHERE category=? AND item_id=?',$admin?'deleted':'pending',$cat,$id);
         query('INSERT INTO deletion_requests(category,item_id,requested_by,decision,reviewed_by,reviewed_at) VALUES(?,?,?,?,?,?)',
             $cat,$id,$user['id'],$admin?'approved':'pending',$admin?$user['id']:null,$admin?gmdate('Y-m-d H:i:s'):null);
@@ -52,19 +67,33 @@ if($write){
             'collection_set'=>field('set',255),'quantity'=>$qty,'display_value'=>field('value',128,true),
             'currency'=>field('currency',64),'material'=>field('material',255),'item_condition'=>field('condition',128),
             'notes'=>field('notes',4000),'denomination_cents'=>$type['denomination_cents']??null,'denomination'=>$type['denomination']??null];
+        if($cat==='coin' && !$type){
+            $meta=json_decode($old['original_metadata']??'{}',true,512,JSON_THROW_ON_ERROR);
+            $region=field('region',32);
+            if($region && !in_array($region,['Asia','Europe','Africa','North America','South America','Oceania'],true))stop(422,'Invalid region.');
+            // Keep the source transcription intact when editing inventory.
+            $meta['current_region']=$region;
+            $meta['current_type']=coinTypeFlag()?'Special Circulation':'Normal Circulation';
+            $fields['original_metadata']=json_encode($meta,JSON_THROW_ON_ERROR);
+            $fields['denomination']=$fields['display_value'];
+        }
         $pairs=implode(',',array_map(fn($k)=>"$k=?",array_keys($fields)));
         if($old)query("UPDATE inventory_items SET $pairs WHERE category=? AND item_id=?",...array_merge(array_values($fields),[$cat,$id]));
         else {
             $id=bin2hex(random_bytes(16));
-            query("INSERT INTO inventory_items SET category=?,item_id=?,created_by=?,$pairs",$cat,$id,$user['id'],...array_values($fields));
+            query("INSERT INTO inventory_items SET category=?,item_id=?,created_by=?,created_at=CURRENT_TIMESTAMP(6),$pairs",$cat,$id,$user['id'],...array_values($fields));
         }
         require "$base/app/upload.php";
     }else stop(400);
     $pdo->commit();
-    if($action==='save'&&!$old)$_SESSION['added'][$cat]=$id;
+    if($action==='save'&&!$isMissing&&!$old)$_SESSION['added'][$cat]=$id;
     if($action==='save'&&$replaced)$_SESSION['replaced'][$cat]=$id;
     $_SESSION['notice']=$action==='save'?'Item saved.':($admin?'Moved to deleted items.':'Deletion requested. Hidden until reviewed.');
-    go($path.'?edit=1');
+    $return=['mode'=>'items'];
+    foreach(['view','geo','country','set'] as $key){
+        if(is_string($_GET[$key]??null))$return[$key]=$_GET[$key];
+    }
+    go($path.'?'.http_build_query($return));
 }
 function coinTypeFlag(){
     return match(post('coinType')){
@@ -73,15 +102,23 @@ function coinTypeFlag(){
 }
 function present($r,$missing=false){
     global $cat,$editing;
+    $foreign=$cat==='coin' && $r['country']!=='Canada';
+    $meta=$foreign?(array)json_decode($r['original_metadata']??'{}',true):[];
+    $circulation=$meta['current_type']??$meta['circulation_type']??null;
     $n=$r['denomination_cents'];
     $value=$r['display_value']??($n>=100?($n/100).' dollar'.($n==100?'':'s'):$n.' cent'.($n==1?'':'s'));
     return ['id'=>$missing?($r['missing_id']??'missing-'.$r['catalog_id']):$r['item_id'],
         'type'=>$cat,'name'=>$r['name'],'country'=>$r['country'],'value'=>$value,'year'=>$r['year_label'],
-        'coinType'=>$cat==='coin' && $r['country']==='Canada' ? ($r['commemorative']?'Special':'Regular Circulation') : null,
+        'coinType'=>$foreign?match($circulation){
+            'Normal Circulation'=>'Regular Circulation','Special Circulation'=>'Special',default=>null
+        }:($cat==='coin'?($r['commemorative']?'Special':'Regular Circulation'):null),
+        'region'=>array_key_exists('current_region',$meta)?$meta['current_region']:($meta['region']??''),
+        'majorValue'=>($meta['denomination_label']??null)===$value && ($meta['currency']??null)===$r['currency'] ? ($meta['major_unit_value']??null):null,
+        'mintMark'=>$meta['mint_mark']??'',
         'collectionSet'=>$r['collection_set']??'','condition'=>$r['item_condition']??'','currency'=>$r['currency']??'',
         'quantity'=>$r['quantity']??0,'material'=>$r['material']??'','notes'=>$r['notes']??'',
-        'catalog'=>$r['catalog_id'],'variant'=>$r['variant']??'','status'=>$missing?'missing':'owned',
-        'editable'=>!$missing&&$editing,'favorite'=>!empty($r['favorite'])];
+        'catalog'=>$r['catalog_id'],'variant'=>$r['variant']??$meta['variant']??'','status'=>$missing?'missing':'owned',
+        'editable'=>$editing,'favorite'=>!empty($r['favorite'])];
 }
 $items=[];
 foreach(query('SELECT i.*,c.variant,c.commemorative,f.user_id AS favorite FROM inventory_items i
@@ -107,6 +144,22 @@ if($cat==='coin'){
     }
     unset($group);
 }
+// Catalog uploads follow the design into Inventory. Per-copy photos still win.
+$catalogChanges=[];
+foreach(query('SELECT catalog_id,side,change_id FROM catalog_image_changes WHERE change_id IN
+ (SELECT MAX(change_id) FROM catalog_image_changes WHERE category=? GROUP BY catalog_id,side)',$cat) as $photo)
+    $catalogChanges[$photo['catalog_id']][$photo['side']]=$photo['change_id'];
+foreach([&$items,&$missing] as &$group){
+    foreach($group as &$entry){
+        foreach($catalogChanges[$entry['catalog']]??[] as $side=>$revision){
+            $args=['category'=>$cat,'id'=>$entry['id'],'side'=>$side,'v'=>$revision];
+            if($entry['status']==='missing')$args['missing']=1;
+            $entry[$side.'Image']='/image?'.http_build_query($args);
+        }
+    }
+    unset($entry);
+}
+unset($group);
 foreach(query('SELECT item_id,side,description,is_generated FROM item_images WHERE category=?',$cat) as $img){
     $id=$img['item_id'];$side=$img['side'];
     if(!isset($items[$id]))continue;
@@ -124,12 +177,25 @@ foreach(query('SELECT change_id,item_id,side,change_type,is_generated,source_cre
 }
 $catalog=$editing?query('SELECT * FROM catalog_items WHERE category=? ORDER BY year_label,name',$cat)->fetchAll():[];
 $payload=['items'=>array_values($items),'csrf'=>$csrf,'category'=>$cat,'title'=>$titles[$path],'signedIn'=>(bool)$user,'scope'=>hash('sha256',($user['id']??'guest').$cat)];
-if($user)$payload['missing']=$missing;
+if($user){
+    $payload['missing']=$missing;
+    // One row per approved Canadian type, even for multiple copies or pending deletions.
+    $payload['progress']=query("SELECT c.collection_set AS collectionSet, c.commemorative,
+        COUNT(*) AS total, SUM(COALESCE(i.owned,0)) AS owned, SUM(i.catalog_id IS NULL) AS missing
+        FROM catalog_items c LEFT JOIN (
+            SELECT category,catalog_id, MAX(visibility='active') AS owned
+            FROM inventory_items WHERE visibility<>'deleted' AND catalog_id IS NOT NULL
+            GROUP BY category,catalog_id
+        ) i USING(category,catalog_id)
+        WHERE c.category=? AND c.country='Canada'
+        GROUP BY c.collection_set,c.commemorative",$cat)->fetchAll();
+}
 else foreach($payload['items'] as &$guestItem){
     unset($guestItem['status'],$guestItem['notes'],$guestItem['quantity'],$guestItem['editable'],$guestItem['favorite']);
 }
 unset($guestItem);
 if($editing){
+    $payload['admin']=$admin;
     $payload['added']=$_SESSION['added'][$cat]??null;
     $payload['replaced']=$_SESSION['replaced'][$cat]??null;
     unset($_SESSION['added'][$cat],$_SESSION['replaced'][$cat]);

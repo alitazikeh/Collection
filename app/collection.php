@@ -16,15 +16,16 @@
         <a class="brand" href="/">← My Collections</a>
         <nav class="actions" aria-label="Account"><?=$account?></nav>
       </header>
+      <nav id="crumbs" aria-label="Breadcrumb"></nav>
       <div class="page-title">
         <div>
           <h1 id="inventory-title"><?=$titles[$path]?></h1>
         </div>
         <div class="title-side">
-          <?php if($canAdd): ?><div class="actions"><?php if($editing): ?><button class="collection-tab is-active" id="add"><?=$cat==='coin'?'Add coin':'Add item'?></button><a class="collection-tab" href="<?=$path?>">Exit editing mode</a><?php else: ?><a class="collection-tab is-active" href="<?=$path?>?edit=1">Edit This Collection</a><?php endif ?></div><?php endif ?>
+          <?php if($editing): ?><button class="collection-tab is-active" id="add"><?=$cat==='coin'?'Add coin':'Add item'?></button><?php endif ?>
           <?php if($user): ?><div class="summary-strip" aria-label="Collection summary">
-            <span><strong><?=count($items)?></strong> owned</span>
-            <span><strong><?=count($missing)?></strong> missing</span></div><?php endif ?>
+            <span><strong id="scopeOwned"><?=count($items)?></strong> owned</span>
+            <span><strong id="scopeMissing"><?=count($missing)?></strong> missing</span></div><?php endif ?>
         </div>
       </div>
 
@@ -36,15 +37,26 @@
       </div>
 
       <?php endif ?>
+      <div class="browse-tools">
+        <nav aria-label="Browse mode" id="modes">
+          <a id="collectionsMode">Collections</a><a id="itemsMode">All Items</a>
+        </nav>
+      </div>
+      <?php if($user): ?><section id="completion" aria-label="Canadian collection progress" hidden></section><?php endif ?>
+      <div id="albums" class="<?=$cat?>-albums" hidden></div>
       <?php if($editing): ?>
-      <form class="inventory-editor edit" action="<?=$path?>?edit=1" id="editor" method="post" enctype="multipart/form-data" hidden>
-        <?=$token?><input type="hidden" name="id">
+      <form class="inventory-editor edit" action="<?=$path?>" id="editor" method="post" enctype="multipart/form-data" hidden>
+        <?=$token?><input type="hidden" name="id"><input type="hidden" name="recordType" value="inventory">
         <h2 id="editorHeading" class="wide">Add item</h2>
         <?php if($cat==='coin'): ?>
         <label>Year<input name="year" list="coinYears" placeholder="Select or enter year" required></label>
         <label>Denomination<input name="value" list="coinValues" placeholder="Select or enter value" required></label>
         <label>Coin name<input name="name" list="coinNames" placeholder="Select or enter name" required></label>
-        <label>Coin type<select name="coinType"><option>Regular Circulation</option><option>Special</option></select></label>
+        <label>Coin type<select name="coinType"><option value="Regular Circulation">Normal Circulation</option><option value="Special">Special Circulation</option></select></label>
+        <label id="regionField" hidden>Region<select name="region"><option value="">Automatic</option>
+        <?php foreach(['Asia','Europe','Africa','North America','South America','Oceania'] as $region): ?>
+        <option><?=h($region)?></option>
+        <?php endforeach ?></select></label>
         <datalist id="coinYears"></datalist><datalist id="coinValues"></datalist><datalist id="coinNames"></datalist>
         <?php endif ?>
         <label class="wide">Canadian catalog entry<select name="catalog">
@@ -65,9 +77,9 @@
           <div>New<img class="pending" hidden alt="New <?=$side?>"><small>No replacement</small></div>
         </div>
         <label class="dropzone">Drop a JPEG, PNG or WebP here
-          <input type="file" aria-label="Choose <?=$side?> image" accept="image/png,image/jpeg,image/webp">
+          <input type="file" aria-label="Choose <?=$side?> image" accept="image/png,image/jpeg,image/webp,.webp">
         </label>
-        <small role="status">Up to 2 MB per saved image</small>
+        <small role="status">Choose up to 24 MB. Save up to 2 MB per side.</small>
         <div class="actions"><button type="button" class="collection-tab edit-image" disabled>Edit Image</button>
         <button type="button" class="collection-tab discard" hidden>Discard replacement</button></div>
         </fieldset>
@@ -75,11 +87,12 @@
         </div>
         <div class="wide actions"><button name="action" value="save" class="collection-tab is-active">Add to Inventory</button>
         <button type="button" id="cancel" class="collection-tab">Cancel</button>
-        <button name="action" value="delete" class="collection-tab danger" formnovalidate hidden>Move to deleted items</button></div>
+        <button name="action" value="delete" class="collection-tab danger" formnovalidate hidden><?=$admin?'Move to deleted items':'Request deletion'?></button></div>
       </form>
       <?php require __DIR__.'/image-editor.php'; ?>
       <?php endif ?>
 
+      <div id="itemsView" hidden>
       <div class="display-options" aria-label="Result view">
         <span>View</span>
         <button class="view-option is-active" type="button" data-card-view="images" aria-pressed="true">Image</button>
@@ -106,7 +119,7 @@
           <label>
             Country
             <select id="countryFilter">
-              <option value="all">All countries</option>
+              <option value="all">All Countries</option>
             </select>
           </label>
 
@@ -120,7 +133,7 @@
           <label>
             Collection set
             <select id="setFilter">
-              <option value="all">All sets</option>
+              <option value="all">All Collection Sets</option>
             </select>
           </label>
 
@@ -152,6 +165,7 @@
       <div class="inventory-grid view-images" id="inventoryGrid" aria-live="polite"></div>
       <p class="empty-state" id="emptyState" hidden>No inventory items match these filters.</p>
       <button class="see-more-button" type="button" id="seeMoreButton" hidden>See more</button>
+      </div>
     </section>
   </main>
 

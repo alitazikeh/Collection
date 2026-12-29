@@ -8,7 +8,7 @@ $self=$target===$user['id'];
 if($write){
     $action=post('action');
     if(in_array($action,['approve','reject','restore'],true)){
-        if(!$panel||!$admin)stop(403);
+        if(!$admin)stop(403);
         $pdo->beginTransaction();
         $request=query('SELECT * FROM deletion_requests WHERE request_id=? FOR UPDATE',post('request'))->fetch();
         $restore=$action==='restore';
@@ -19,7 +19,7 @@ if($write){
         if($updated->rowCount()!==1)stop(409);
         query('UPDATE deletion_requests SET decision=?, reviewed_by=?, reviewed_at=CURRENT_TIMESTAMP WHERE request_id=?',
             $decision,$user['id'],$request['request_id']);
-        $pdo->commit();go('/admin');
+        $pdo->commit();go('/profile#deletions');
     }
     if($action!=='profile'||post('id')!==$target||(!$self&&!$admin))stop(403);
     $email=strtolower(trim(post('email')));
@@ -62,7 +62,9 @@ $roles=['admin'=>'Super Admin','contributor'=>'Coins Contributor','visitor'=>'Vi
 <label>New password (optional)<input name="password" type="password" minlength="12" maxlength="72" autocomplete="new-password"></label>
 <label>Your current password<input required type="password" name="current" autocomplete="current-password"></label>
 <button name="action" value="profile" class="collection-tab is-active">Save profile</button></form></section>
-<?php else: ?>
+<?php endif ?>
+<?php if($admin && $self): ?>
+<section id="deletions">
 <?php foreach(['pending'=>'Pending Deletions','approved'=>'Deleted items'] as $state=>$heading): ?>
 <h2><?=$heading?></h2>
 <?php $rows=query("SELECT r.*,u.email,i.name,i.year_label,i.country FROM deletion_requests r JOIN users u ON u.id=r.requested_by JOIN inventory_items i ON i.category=r.category AND i.item_id=r.item_id WHERE r.decision=? ORDER BY requested_at DESC",$state)->fetchAll();
@@ -76,9 +78,6 @@ foreach($rows as $r): ?>
 <button name="action" value="approve" class="collection-tab danger">Approve</button>
 <?php else: ?><button name="action" value="restore" class="collection-tab">Restore</button><?php endif ?></div></form>
 <?php endforeach; endforeach ?>
-<h2>Users</h2>
-<?php foreach(query('SELECT id,email,role_name,active FROM users ORDER BY active DESC,email') as $row): ?>
-<div class="bar"><span><?=h($row['email'])?> · <?=$roles[$row['role_name']]?> <?=$row['active']?'':'(disabled)'?></span>
-<a class="collection-tab" href="/admin?user=<?=rawurlencode($row['id'])?>">Manage</a></div>
-<?php endforeach; endif ?>
+</section>
+<?php endif ?>
 </main></body></html>

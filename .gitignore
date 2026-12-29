@@ -14,3 +14,5 @@
 !/database/access.sql
 !/database/coin_images.sql
 !/database/coin_classification.sql
+!/database/inventory_dates.sql
+!/database/catalog_image_changes.sql

@@ -13,16 +13,17 @@ a{color:inherit}
 .mast em{color:var(--note-dark)}
 .shelves{display:grid;grid-template-columns:repeat(3,1fr);gap:20px}
 .shelf{isolation:isolate;display:flex;align-items:end;position:relative;overflow:hidden;aspect-ratio:4/5;border-radius:22px;background:#342a1d;color:#fffaf0;box-shadow:0 12px 32px #37281322}
-.shelf:before,.shelf:after{position:absolute;content:"";inset:0;z-index:-1}
-.shelf:before{background:url(/home.png) left center/306% auto no-repeat;transition:transform .4s}
-.shelf:nth-child(2):before{background-position:center}
-.shelf:nth-child(3):before{background-position:right center}
-.shelf:after{background:linear-gradient(transparent 32%,#100b0640 58%,#100b06ed)}
-.shelf:hover:before{transform:scale(1.04)}
+.shelf-art,.shelf:after{position:absolute;inset:0;pointer-events:none}
+.shelf-art{transition:transform .4s}
+.shelf-art img{display:block;position:absolute;top:50%;left:0;transform:translateY(-50%);width:306%;height:auto;max-width:none}
+.shelf:nth-child(2) img{left:-103%}
+.shelf:nth-child(3) img{left:-206%}
+.shelf:after{content:"";background:linear-gradient(transparent 32%,#100b0640 58%,#100b06ed)}
+.shelf:hover .shelf-art{transform:scale(1.04)}
+.shelf .caption{position:relative;z-index:1}
 .caption{padding:clamp(18px,2.2vw,34px);width:100%}
 .caption small{color:#fff8ec}
 .caption h2{font-size:clamp(32px,4vw,52px);margin-bottom:9px}
-.caption b{border:1px solid var(--line);border-radius:50%;width:40px;height:40px;display:grid;place-items:center;font:24px system-ui;color:inherit}
 .signin{max-width:424px;margin:7vh auto;background:var(--paper-strong);padding:32px;border:1px solid var(--line);border-radius:22px;box-shadow:var(--shadow)}
 .signin h1{font-size:54px}
 .signin form,.signin label,.edit label{display:grid;gap:8px;font-weight:700;font-size:.9rem}
@@ -39,7 +40,6 @@ a{color:inherit}
 .shelves{grid-template-columns:1fr;gap:14px}
 .shelf{aspect-ratio:1.85}
 .caption{padding:18px;gap:5px}
-.caption b{width:28px;height:28px;font-size:16px}
 .bar,.actions{flex-wrap:wrap;gap:7px}
 .bar .collection-tab,.actions .collection-tab{font-size:12px;padding:0 12px}
 .brand{font-size:23px}
@@ -116,7 +116,116 @@ a{color:inherit}
 .ownership{position:absolute;top:5px;right:5px;z-index:2;pointer-events:none;display:grid;place-items:center;width:21px;height:21px;background:white;border-radius:50%;font:bold 16px/1 system-ui}
 .ownership.owned{color:#13733e}
 .ownership.absent{color:#ba202a}
-.view-images .coin .item-quick{display:grid;grid-template-columns:1fr auto;gap:5px}
-.coin .item-name{grid-column:1/-1;grid-row:2;white-space:normal;overflow:visible;overflow-wrap:anywhere}
 .collection-tabs{flex-wrap:wrap}
 @media(max-width:620px){.display-options{flex-wrap:wrap}.collection-header .actions{gap:5px}}
+
+/* Collection navigation and covers */
+#itemsView[hidden], #albums[hidden], #regionField[hidden], #completion[hidden] { display:none }
+#crumbs,.browse-tools,#modes,.progress-text { display:flex; align-items:center; gap:10px }
+#crumbs { margin:0 0 18px; flex-wrap:wrap; font-size:.86rem; font-weight:700; color:var(--note) }
+#crumbs a { text-underline-offset:4px }
+#crumbs a:not(:hover),#modes a,.album,.recent a { text-decoration:none }
+#crumbs [aria-current] { color:var(--ink); overflow-wrap:anywhere }
+#crumbs [aria-hidden] { color:var(--muted) }
+.browse-tools { justify-content:space-between; flex-wrap:wrap; margin:18px 0 26px; font-weight:800; font-size:.93rem }
+#modes { border:1px solid var(--line); border-radius:30px; padding:4px; gap:0; background:#fffaf099 }
+#modes a { padding:10px 20px; border-radius:24px }
+#modes [aria-current] { color:var(--paper-strong); background:var(--note-dark) }
+
+#albums { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:22px }
+.album { display:flex; flex-direction:column; border-radius:22px; background:var(--paper-strong); box-shadow:0 10px 30px #37281312; border:1px solid var(--line); overflow:hidden; --cloth:#234f40 }
+.album:nth-child(6n+2) { --cloth:#854938 }
+.album:nth-child(6n+3) { --cloth:#374f65 }
+.album:nth-child(6n+4) { --cloth:#705325 }
+.album:nth-child(6n+5) { --cloth:#434635 }
+.album:nth-child(6n) { --cloth:#574053 }
+.album-cover { display:grid; place-items:center; position:relative; isolation:isolate; aspect-ratio:1.9; overflow:hidden;
+  background:linear-gradient(125deg,#fff3d422,transparent 45%,#120b0577),var(--cloth) }
+.album-cover:before,.album-cover:after { content:""; position:absolute; inset:-50%; z-index:-1;
+  background:repeating-radial-gradient(ellipse at 12% 50%,transparent 0 6px,#ffebbd22 6px 7px); transform:rotate(-28deg) }
+.album-cover:after { transform:rotate(152deg) }
+.album-cover img { position:absolute; width:46%; height:81%; object-fit:contain; filter:drop-shadow(0 8px 9px #160e0777); transition:scale .28s }
+.album-cover img:first-of-type:not(:only-of-type) { transform:translate(-54%,8%) rotate(-14deg) scale(.87) }
+.album-cover img:nth-of-type(2) { transform:translate(54%,5%) rotate(15deg) scale(.87) }
+.album-cover img:nth-of-type(2):last-of-type { transform:translate(36%,-3%) }
+.banknote-albums .album-cover img { width:72%; height:83% }
+.banknote-albums .album-cover img:first-of-type:not(:only-of-type) { transform:translate(-19%,-6%) rotate(-14deg) }
+.banknote-albums .album-cover img:nth-of-type(2) { transform:translate(19%,6%) rotate(14deg) }
+.album-caption { display:grid; grid-template-columns:minmax(0,1fr); gap:6px; padding:20px 22px; align-items:center }
+.album-caption strong,.recent h2 { font:400 clamp(30px,3vw,40px)/1.04 "Instrument Serif",Georgia,serif; letter-spacing:-.035em; overflow-wrap:anywhere }
+.album-caption small,.recent small,.recent a span { color:#665947; font-size:.83rem; font-weight:600 }
+@media(prefers-reduced-motion:no-preference){ .album:hover img { scale:1.055 } }
+.album-progress { margin:auto 22px 20px }
+#completion { margin:0 0 26px; padding:16px 20px; border-radius:16px; background:var(--paper-strong); border:1px solid var(--line) }
+.progress-text { justify-content:space-between; font-weight:700; color:var(--note-dark); font-size:.82rem }
+progress { display:block; width:100%; height:8px; border:0; border-radius:8px; overflow:hidden; margin-top:10px; accent-color:var(--note); background:#e8dfce }
+progress::-webkit-progress-bar { background:#e8dfce }
+progress::-webkit-progress-value { background:var(--note) }
+.view-images .item-quick { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.45fr) minmax(0,1fr); letter-spacing:0; align-items:center; gap:5px; overflow-wrap:anywhere; padding:12px }
+.view-images .item-name { white-space:normal; overflow:visible; color:var(--ink) }
+.view-images .item-year { text-align:right; grid-column:3 }
+.view-images .item-quick:not(:has(.item-name)) { grid-template-columns:1fr 0 1fr }
+.recent { margin-top:42px }
+.recent h2 { margin:0 0 18px }
+.recent>div { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:14px }
+.recent a { display:flex; flex-direction:column; gap:5px; border:1px solid var(--line); border-radius:16px; background:#fffaf0b3; padding:16px; overflow-wrap:anywhere }
+.recent a:hover { background:var(--paper-strong); border-color:var(--note) }
+.recent small { color:var(--note) }
+@media(max-width:970px){
+  #albums,.recent>div { grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px }
+}
+@media(max-width:740px){
+  .browse-tools { font-size:.82rem; gap:6px }
+  #modes a { padding:9px 11px }
+  #crumbs { font-size:.78rem; gap:6px }
+  .album-caption { padding:16px }
+  .view-images .item-quick { font-size:.73rem; padding:10px 6px; gap:4px; grid-template-columns:minmax(0,1fr) minmax(0,1.25fr) auto }
+  .recent a { padding:12px; font-size:.88rem }
+  .recent>div { gap:8px }
+}
+@media(max-width:610px){ #albums { grid-template-columns:minmax(0,1fr) } }
+@media(max-width:480px){ .inventory-grid.view-images { grid-template-columns:minmax(0,1fr) } }
+
+/* Long mint, variant and note details must remain reachable on small screens. */
+.coin-overlay-panel { max-height:calc(100dvh - 48px); overflow:auto; overscroll-behavior:contain }
+.overlay-details { min-width:0; overflow-wrap:anywhere }
+@media(max-width:980px){
+  .overlay-stage { grid-template-columns:minmax(0,1fr) }
+  .overlay-details { width:100%; max-width:640px }
+}
+
+/* Keep search usable alongside the larger circulation and set filters. */
+.filters>label, .filters select { min-width:0 }
+@media(min-width:1181px){
+  .filters { grid-template-columns:1.6fr 1fr 1.1fr 1fr 1.6fr .9fr minmax(100px,1fr) auto }
+}
+@media(max-width:520px){
+  .filters { grid-template-columns:repeat(2,minmax(0,1fr)) }
+  .filters .filter-search { grid-column:1/-1 }
+  .filters .reset-button,.filters .mobile-filter-toggle { padding-inline:8px; justify-content:center; font-size:.8rem }
+  .filters.is-mobile-open .mobile-filter-toggle { grid-column:1/-1 }
+  .filters input,.filters select { font-size:16px }
+}
+
+#bounds.circle{border-radius:50%;outline:0;box-shadow:inset 0 0 0 2px #fff,0 0 0 2px var(--note-dark),0 0 0 999px #17130e80}
+#bounds.circle:focus-visible{outline:2px solid var(--coin)}
+#bounds.circle span{width:32px;height:32px}
+#bounds.circle [data-corner^=n]{top:calc(14.645% - 16px)}
+#bounds.circle [data-corner^=s]{bottom:calc(14.645% - 16px)}
+#bounds.circle [data-corner$=w]{left:calc(14.645% - 16px)}
+#bounds.circle [data-corner$=e]{right:calc(14.645% - 16px)}
+#cropOptions .actions{margin-top:12px}
+#cropOptions [aria-pressed=true]{background:var(--note-dark);color:var(--paper-strong)}
+#photo #cropZoom{display:block;width:100%;min-height:32px;touch-action:pan-y}
+@media(max-width:600px){
+  #photo:has(#bounds:not([hidden])) .comparison{grid-template-columns:minmax(0,1fr)}
+  #photo:has(#bounds:not([hidden])) .comparison section:first-child .photo-stage{height:min(68vw,34dvh)}
+  #photo:has(#bounds:not([hidden])) .comparison section:last-child .photo-stage{height:96px}
+}
+#editor [hidden]{display:none}
+.inventory-card .card-edit{display:flex;align-items:center;justify-content:center;width:fit-content;min-width:78px;margin:8px auto 14px}
+.album-flags{position:absolute;inset:0;display:grid;place-items:center;isolation:isolate}
+.album-cover .album-flags img{width:44%;height:auto;max-height:66%;border-radius:5px;object-fit:contain}
+.album-cover .album-flags img:only-of-type{width:55%}
+.album-medallion{display:grid;place-items:center;width:30%;aspect-ratio:1;border-radius:50%;color:#64431a;font:700 1.3rem Georgia;background:radial-gradient(circle at 35% 28%,#fff0bb,#dcac60 70%,#aa773a);border:5px double #936728;box-shadow:0 10px 18px #35200840}
+.album-flags:has(img) .album-medallion{display:none}

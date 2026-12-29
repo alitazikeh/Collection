@@ -9,6 +9,14 @@
         </div>
       </div></div>
       <small id="beforeInfo"></small>
+      <div id="cropOptions" hidden>
+        <div class="actions" role="group" aria-label="Crop shape">
+          <button type="button" id="rectCrop" class="collection-tab" aria-pressed="true">Rectangle</button>
+          <button type="button" id="roundCrop" class="collection-tab" aria-pressed="false">Circle</button>
+        </div>
+        <label>Zoom <input type="range" id="cropZoom" min="1" max="8" step=".01" value="1"></label>
+        <small id="cropHelp">Drag inside the selection to move it. Drag a handle or use Zoom to resize. Arrow keys move, Shift + arrows resize.</small>
+      </div>
     </section>
     <section><strong>After</strong>
       <div class="photo-stage"><img id="outputView" alt="Encoded preview"></div>
@@ -25,10 +33,6 @@
   <div id="maskOptions" hidden>
     <label>Background tolerance <input id="tolerance" type="range" min="1" max="160" value="42"></label>
     <small>Works best on a plain background. Check the edges before applying.</small>
-  </div>
-  <div id="cropOptions" hidden>
-    <label>Zoom <input type="range" id="cropZoom" min="1" max="8" step=".01" value="1"></label>
-    <small id="cropHelp">Drag the corners or move the box on Before. Use arrow keys to move, Shift + arrows to resize.</small>
   </div>
   <section id="optimization" hidden>
     <div class="actions">

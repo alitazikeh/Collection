@@ -19,7 +19,10 @@ foreach(['front','back'] as $side){
         if(!$decoded)stop(422,'Cannot decode this image.');
         unset($decoded);
     }
-    query("INSERT INTO image_changes(category,item_id,side,change_type,mime,content,changed_by) VALUES(?,?,?,'upload',?,?,?)",
+    if($isMissing){
+        query("INSERT INTO catalog_image_changes(category,catalog_id,side,mime,content,changed_by) VALUES(?,?,?,?,?,?)",
+            $cat,$catalog,$side,$info['mime'],$content,$user['id']);
+    }else query("INSERT INTO image_changes(category,item_id,side,change_type,mime,content,changed_by) VALUES(?,?,?,'upload',?,?,?)",
         $cat,$id,$side,$info['mime'],$content,$user['id']);
     $replaced=true;
 }

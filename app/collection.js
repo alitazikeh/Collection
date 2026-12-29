@@ -1,5 +1,6 @@
 const data = JSON.parse(document.getElementById('data').textContent);
-const inventory = data.items, missingCoins = data.missing ?? [];
+let inventory = data.items;
+const missingCoins = data.missing ?? [];
 const favorites = new Set(inventory.filter(i => i.favorite).map(i => i.id));
 document.getElementById('switch').onchange = e => location.assign(e.target.value);
 window.addEventListener('pageshow', e => { if (e.persisted) location.reload(); });
@@ -72,7 +73,9 @@ function getPageConfig() {
 
 function savePageConfig() {
   try {
-    sessionStorage.setItem(STORAGE_KEY, JSON.stringify(getPageConfig()));
+    const config = getPageConfig();
+    history.replaceState({config,scope:data.scope},"",browseURL(scope(),itemMode?"items":"collections"));
+    sessionStorage.setItem(STORAGE_KEY, JSON.stringify(config));
   } catch (error) {
     // Ignore storage errors so filtering still works in private/restricted modes.
   }
@@ -80,7 +83,9 @@ function savePageConfig() {
 
 function restorePageConfig() {
   try {
-    const saved = JSON.parse(sessionStorage.getItem(STORAGE_KEY) || "null");
+    if (!itemMode || query.has("item")) return;
+    const saved = history.state?.scope === data.scope ? history.state.config :
+      (query.has("edit") && !query.has("mode") ? JSON.parse(sessionStorage.getItem(STORAGE_KEY) || "null") : null);
     if (!saved) return;
 
 
@@ -93,8 +98,8 @@ function restorePageConfig() {
     refreshCountryOptions(saved.country || "all");
     refreshYearOptions(saved.year || "all");
     refreshValueOptions();
-    refreshSetOptions();
     elements.valueFilter.value = [...elements.valueFilter.options].some((option) => option.value === saved.value) ? saved.value : "all";
+    refreshSetOptions();
     elements.setFilter.value = [...elements.setFilter.options].some((option) => option.value === saved.set) ? saved.set : "all";
     elements.yearFilter.value = [...elements.yearFilter.options].some((option) => option.value === saved.year) ? saved.year : "all";
     sortState = {
@@ -161,6 +166,11 @@ function getDecadeLabel(value) {
 
 function getCountryCode(country) {
   return {
+    Austria:"at", Belgium:"be", "Cayman Islands":"ky", Chile:"cl", Ecuador:"ec",
+    Finland:"fi", France:"fr", Greece:"gr", Guernsey:"gg", Guyana:"gy", Hungary:"hu",
+    Iceland:"is", Ireland:"ie", Israel:"il", Jersey:"je", Lithuania:"lt", Netherlands:"nl",
+    Poland:"pl", Portugal:"pt", "Saudi Arabia":"sa", Slovakia:"sk", Slovenia:"si",
+    Spain:"es", "United States":"us",
     Afghanistan: "af",
     Algeria: "dz",
     Argentina: "ar",
@@ -263,7 +273,9 @@ function formatNumberGroups(value) {
   return String(value ?? "").replace(/\d{4,}/g, (match) => Number(match).toLocaleString("en-US"));
 }
 
+const exactLabels = new Set(inventory.filter(i => i.type === "coin" && i.country !== "Canada").map(i => i.value));
 function formatValueLabel(value) {
+  if (exactLabels.has(value)) return value;
   return titleCaseValue(formatNumberGroups(value));
 }
 
@@ -501,7 +513,192 @@ function getCountryContinent(country) {
   }[country] || "";
 }
 
+// Collection links are real URLs. The existing item filters share the same scope.
+const regions = ["Asia","Europe","Africa","North America","South America","Oceania"];
+const query = new URLSearchParams(location.search);
+const editing = Boolean(document.getElementById("editor"));
+const itemMode = query.get("mode") === "items" || Boolean(data.added || data.replaced);
+let nation = query.get("country") || "";
+if (data.signedIn && ["inventory","missing"].includes(query.get("view"))) activeView = query.get("view");
+
+function geography(item) {
+  if (item.country === "Canada" || (item.type === "banknote" && item.country === "Iran")) return item.country;
+  return "continent:" + getCountryGroup(item);
+}
+
+function geographicOptions(items) {
+  const populated = new Set(items.map(geography));
+  const priority = data.category === "coin" ? ["Canada"] : ["Iran","Canada"];
+  const options = [...priority, ...regions.map(name => "continent:" + name), "continent:Other Countries"];
+  return options.filter(key => populated.has(key) ||
+    (activeView !== "missing" && data.category === "coin" && key !== "continent:Other Countries"));
+}
+
+function geoLabel(key) {
+  return key.replace(/^continent:/, "");
+}
+
+function scope() {
+  return {geo:elements.countryFilter.value, country:nation, set:elements.setFilter.value};
+}
+
+function browseURL({geo="all", country="", set="all"} = {}, mode="collections") {
+  const params = new URLSearchParams();
+  if (mode === "items") params.set("mode",mode);
+  if (activeView !== (data.signedIn ? "all" : "inventory")) params.set("view",activeView);
+  if (geo !== "all") params.set("geo",geo);
+  if (country) params.set("country",country);
+  if (set !== "all") params.set("set",set);
+  return location.pathname + (params.size ? "?" + params : "");
+}
+
+function setTitle(set) {
+  if (set === NORMAL_SET_FILTER) return "Normal Circulation";
+  if (set === SPECIAL_SET_FILTER) return "Special Circulation";
+  return set;
+}
+
+function populateScope() {
+  refreshCountryOptions(query.get("geo") || "all");
+  const geo = elements.countryFilter.value;
+  if (!isContinentFilter(geo) || !getActiveItems().some(i => i.country === nation && geography(i) === geo)) nation = "";
+  refreshValueOptions();
+  refreshSetOptions();
+  const set = query.get("set");
+  if ([...elements.setFilter.options].some(o => o.value === set)) elements.setFilter.value = set;
+}
+
+function progressMarkup(set) {
+  if (!data.progress) return "";
+  const rows = data.progress.filter(row => {
+    if (set === NORMAL_SET_FILTER) return !Number(row.commemorative);
+    if (set === SPECIAL_SET_FILTER) return Boolean(Number(row.commemorative));
+    return set === "all" || row.collectionSet === set;
+  });
+  const sum = key => rows.reduce((n,row) => n + Number(row[key]),0);
+  const total = sum("total"), owned = sum("owned");
+  if (!total) return "";
+  const percentage = +(100 * owned / total).toFixed(1);
+  return `<span class="progress-text"><span>${owned} of ${total} types owned · ${sum("missing")} missing</span>
+    <b>${percentage}%</b></span><progress value="${owned}" max="${total}" aria-label="Canadian catalog completion"></progress>`;
+}
+
+function namedSets(items) {
+  return uniqueSorted(items,"collectionSet").filter(set => !regions.some(r => set === r+" Banknotes" || set === r+" Coins"));
+}
+
+function subdivisions(items, current) {
+  const {geo,country,set} = current;
+  if (set !== "all") return [];
+  if (geo === "all") {
+    return geographicOptions(items).map(key => ({
+      title:geoLabel(key), scope:{geo:key}, items:items.filter(i => geography(i) === key)
+    })).filter(g => g.items.length);
+  }
+  if (isContinentFilter(geo) && !country) {
+    const countries = uniqueSorted(items,"country");
+    if (countries.length > 1) return countries.map(name => ({
+      title:name, scope:{geo,country:name}, items:items.filter(i => i.country === name)
+    }));
+  }
+  const sets = namedSets(items);
+  if (geo === "Canada" && data.category === "coin") sets.unshift(NORMAL_SET_FILTER,SPECIAL_SET_FILTER);
+  return sets.map(key => ({
+    title:setTitle(key), scope:{geo,country,set:key}, items:items.filter(i => matchesSetFilter(i,key))
+  })).filter(g => g.items.length);
+}
+
+function cover(items, title) {
+  const photos = [];
+  const sides = data.category === "coin" ? ["back","front"] : ["front","back"];
+  // Spread the cover across denominations and designs instead of adjacent IDs.
+  const candidates = items.filter(i => sides.some(s => i[s+"Image"] && !i[s+"Generated"]));
+  const indexes = new Set([0, Math.floor(candidates.length / 2), candidates.length - 1]);
+  for (const index of indexes) {
+    const item = candidates[index];
+    if (!item) continue;
+    const side = sides.find(s => item[s+"Image"] && !item[s+"Generated"]);
+    if (side) photos.push(item[side+"Image"]);
+  }
+  // Flags decorate empty albums only. Never attach sample photos to a record.
+  const codes = [...new Set(items.map(i=>getCountryCode(i.country)).filter(Boolean))];
+  const flags = codes.length > 3 ? [codes[0],codes[Math.floor(codes.length/2)],codes.at(-1)] : codes;
+  const fallback = `<span class="album-flags">
+    <span class="album-medallion">${esc(codes.length===1 ? codes[0].toUpperCase() : title.slice(0,2).toUpperCase())}</span>
+    ${flags.map(code=>`<img loading="lazy" src="https://flagcdn.com/${code}.svg" alt="">`).join("")}
+  </span>`;
+  return `<span class="album-cover" aria-hidden="true">
+    ${photos.length ? "" : fallback}
+
+    ${photos.map(src => `<img loading="lazy" decoding="async" src="${esc(src)}" alt="">`).join("")}</span>`;
+}
+
+function albumCard(group) {
+  const {title,items,scope:next} = group;
+  const matches = i => matchesCountrySelection(i,next.geo) && (!next.country || i.country === next.country)
+    && matchesSetFilter(i,next.set || "all");
+  const owned = inventory.filter(matches);
+  const pictures = owned.some(i=>i.frontImage||i.backImage) ? owned : items;
+  const children = subdivisions(items,{set:"all",...next});
+  const skip = !children.length || (children.length === 1 && children[0].items.length === items.length);
+  const href = browseURL(next,skip ? "items" : "collections");
+  const progress = next.geo === "Canada" ? progressMarkup(next.set || "all") : "";
+  return `<a class="album" href="${esc(href)}">
+    ${cover(pictures,title)}
+    <span class="album-caption"><strong>${esc(title)}</strong>
+    <small>${owned.length} owned ${owned.length === 1 ? "item" : "items"}</small></span>
+    ${progress ? '<span class="album-progress">'+progress+'</span>' : ""}
+  </a>`;
+}
+
+function renderBrowser() {
+  const current = scope();
+  const {geo,country,set} = current;
+  const crumbs = [["Home","/"],[data.title,browseURL()]];
+  if (geo !== "all") crumbs.push([geoLabel(geo),browseURL({geo})]);
+  if (country) crumbs.push([country,browseURL({geo,country})]);
+  if (set !== "all") crumbs.push([setTitle(set),browseURL(current)]);
+  if (itemMode) crumbs.push(["All Items",browseURL(current,"items")]);
+  document.getElementById("crumbs").innerHTML = crumbs.map(([name,href],index) =>
+    index === crumbs.length-1 ? `<span aria-current="page">${esc(name)}</span>` :
+      `<a href="${esc(href)}">${esc(name)}</a>`).join('<span aria-hidden="true">›</span>');
+
+  for (const mode of ["collections","items"]) {
+    const link = document.getElementById(mode+"Mode");
+    link.href = browseURL(current,mode);
+    if ((mode === "items") === itemMode) link.setAttribute("aria-current","page");
+    else link.removeAttribute("aria-current");
+  }
+  if (editing) document.getElementById("editor").action = browseURL(current,"items");
+  const completion = document.getElementById("completion");
+  if (completion) {
+    const within = i => matchesCountrySelection(i,geo) && matchesSetFilter(i,set);
+    document.getElementById("scopeOwned").textContent = inventory.filter(within).length;
+    const missing = document.getElementById("scopeMissing");
+    missing.parentElement.hidden = geo !== "Canada" && (geo !== "all" || !missingCoins.some(within));
+    missing.textContent = missingCoins.filter(within).length;
+    completion.hidden = geo !== "Canada";
+    completion.innerHTML = completion.hidden ? "" : progressMarkup(set);
+  }
+  document.getElementById("itemsView").hidden = !itemMode;
+  const albums = document.getElementById("albums");
+  albums.hidden = itemMode;
+  if (itemMode) return;
+  const items = getActiveItems().filter(i => matchesCountrySelection(i,geo) && matchesSetFilter(i,set));
+  const groups = subdivisions(items,current);
+  // A leaf opened via the mode switch keeps its selected scope.
+  if (!groups.length && items.length) groups.push({title:crumbs.at(-1)[0],items,scope:current});
+  albums.innerHTML = groups.map(albumCard).join("") || "<p>No items in this selection.</p>";
+}
+
+document.addEventListener("error",event => {
+  if (event.target instanceof HTMLImageElement && event.target.closest(".album-cover")) event.target.remove();
+},true);
+
 function getCountryGroup(item) {
+  if (item.region) return item.region;
+  if (item.country === "Iran") return "Asia";
+  if (item.country === "United States") return "North America";
   const countryContinent = getCountryContinent(item.country);
   if (countryContinent) return countryContinent;
 
@@ -514,11 +711,8 @@ function isContinentFilter(value) {
 }
 
 function matchesCountrySelection(item, selection) {
-  if (selection === "all") return true;
-  if (isContinentFilter(selection)) return getCountryGroup(item) === selection.replace("continent:", "");
-  return item.country === selection;
+  return (selection === "all" || geography(item) === selection) && (!nation || item.country === nation);
 }
-
 
 function getActiveItems() {
   if (activeView === "missing") return missingCoins;
@@ -556,34 +750,12 @@ function getItemsForSelectedType() {
 }
 
 function refreshCountryOptions(preferredValue = elements.countryFilter.value) {
-  const items = getItemsForSelectedType();
-  const continentCounts = new Map();
-
-  clearSelect(elements.countryFilter, "All countries");
-    ["Iran", "Canada"].filter((country) => items.some((item) => item.country === country)).forEach((country) => {
-    const option = document.createElement("option");
-    option.value = country;
-    option.textContent = country;
-    option.className = "priority-country-option";
-    elements.countryFilter.appendChild(option);
-  });
-
-  items.forEach((item) => {
-    if (["Iran", "Canada"].includes(item.country)) return;
-    const continent = getCountryGroup(item);
-    if (!continent || continent === "Other Countries") return;
-    continentCounts.set(continent, (continentCounts.get(continent) || 0) + 1);
-  });
-
-  [...continentCounts.entries()]
-    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
-    .forEach(([continent]) => {
-      const option = document.createElement("option");
-      option.value = `continent:${continent}`;
-      option.textContent = continent;
-      elements.countryFilter.appendChild(option);
-    });
-
+  clearSelect(elements.countryFilter,"All Countries");
+  for (const key of geographicOptions(getItemsForSelectedType())) {
+    const option = new Option(geoLabel(key),key);
+    if (!isContinentFilter(key)) option.className = "priority-country-option";
+    elements.countryFilter.add(option);
+  }
   elements.countryFilter.value = [...elements.countryFilter.options].some((option) => option.value === preferredValue)
     ? preferredValue
     : "all";
@@ -642,11 +814,11 @@ function refreshSetOptions() {
   const quickValues = showCoinQuickOptions ? [NORMAL_SET_FILTER, SPECIAL_SET_FILTER] : [];
   const availableValues = ["all", ...quickValues, ...sets];
 
-  clearSelect(elements.setFilter, data.category === "coin" ? "All Collections" : "All sets");
+  clearSelect(elements.setFilter, "All Collection Sets");
   elements.setFilter.disabled = optionItems.length === 0;
   if (!elements.setFilter.disabled && showCoinQuickOptions) {
-    addSetQuickOption(NORMAL_SET_FILTER, "All Regular Circulation");
-    addSetQuickOption(SPECIAL_SET_FILTER, "All Special");
+    addSetQuickOption(NORMAL_SET_FILTER, "All Normal Circulation");
+    addSetQuickOption(SPECIAL_SET_FILTER, "All Special Circulation");
   }
   addSelectOptions(elements.setFilter, sets);
 
@@ -728,7 +900,7 @@ function updateCardView() {
 
 function getSortValue(item, key) {
   if (key === "year") return getSortYear(item.year, Number.MAX_SAFE_INTEGER);
-  if (key === "value") return getValueAmount(item.value);
+  if (key === "value") return item.majorValue != null ? Number(item.majorValue) : getValueAmount(item.value);
   if (key === "country") return item.country || "";
   return item.name;
 }
@@ -741,7 +913,7 @@ function compareValues(a, b) {
 function matchesSetFilter(item, set) {
   if (set === "all") return true;
   if (set === NORMAL_SET_FILTER) return item.coinType === "Regular Circulation";
-  if (set === SPECIAL_SET_FILTER) return isCanadianSpecialCoin(item);
+  if (set === SPECIAL_SET_FILTER) return item.coinType === "Special";
   return item.collectionSet === set;
 }
 
@@ -757,6 +929,9 @@ function getFilteredInventory() {
     const searchableText = normalize([
       item.name,
       item.variant,
+      item.mintMark,
+      item.currency,
+      item.region,
       item.country,
       item.year,
       item.collectionSet,
@@ -838,6 +1013,7 @@ function hasImage(item, side) {
 function getCoinFaceDescription(item, side) {
   if (item.frontDescription && side === "front") return item.frontDescription;
   if (item.backDescription && side === "back") return item.backDescription;
+  if (item.country !== "Canada") return "";
 
   const sortYear = getSortYear(item.year);
   const value = normalize(item.value);
@@ -1002,7 +1178,7 @@ function renderListHeader() {
 }
 
 function renderCard(item) {
-  const coinDisplayName = getCoinDisplayName(item);
+  const coinDisplayName = item.type === "coin" && item.country === "Canada" ? getCoinDisplayName(item) : item.country;
   const owned = item.status === "owned";
   return `
     <article class="inventory-card ${item.type} ${item.status === "missing" ? "missing" : ""}" data-coin-id="${esc(item.id)}">
@@ -1050,11 +1226,14 @@ function renderOverlayDetails(item) {
       <div><dt>Value</dt><dd>${esc(getDisplayValue(item))}</dd></div>
       <div><dt>Name</dt><dd>${esc(coinDisplayName || item.name)}</dd></div>
       <div><dt>Year</dt><dd>${esc(label(item.year))}</dd></div>
-      <div><dt>Type</dt><dd>${esc(item.coinType || getTypeName(item))}</dd></div>
+      <div><dt>Type</dt><dd>${esc(item.coinType === "Regular Circulation" ? "Normal Circulation" : item.coinType === "Special" ? "Special Circulation" : getTypeName(item))}</dd></div>
       <div><dt>Set</dt><dd>${esc(getSetLabel(item))}</dd></div>
       <div><dt>Material</dt><dd>${esc(getCoinMaterial(item))}</dd></div>
       <div><dt>Condition</dt><dd>${esc(label(item.condition))}</dd></div>
       <div><dt>Key Collectibles</dt><dd>${esc(getKeyCollectibles(item))}</dd></div>
+      ${item.currency ? '<div><dt>Currency</dt><dd>'+esc(item.currency)+'</dd></div>' : ''}
+      ${item.majorValue != null ? '<div><dt>Major units</dt><dd>'+esc(item.majorValue)+'</dd></div>' : ''}
+      ${item.mintMark ? '<div><dt>Mint mark</dt><dd>'+esc(item.mintMark)+'</dd></div>' : ''}
       ${item.variant ? '<div><dt>Variant</dt><dd>'+esc(item.variant)+'</dd></div>' : ''}
       ${item.quantity ? '<div><dt>Quantity</dt><dd>'+item.quantity+'</dd></div>' : ''}
       ${item.frontGenerated || item.backGenerated ? '<div><dt>Generated image</dt><dd>'+[item.frontGenerated && 'Front',item.backGenerated && 'Back'].filter(Boolean).join(', ')+'</dd></div>' : ''}
@@ -1214,6 +1393,9 @@ function closeCoinOverlay() {
 }
 
 function renderInventory(resetVisible = true) {
+  renderBrowser();
+  updateViewTabs();
+  if (!itemMode) return;
   if (resetVisible) {
     visibleCount = PAGE_SIZE;
   }
@@ -1242,7 +1424,8 @@ function renderInventory(resetVisible = true) {
 }
 
 function resetAllFilters() {
-  if (data.category === "coin") elements.valueFilter.value = "all";
+  nation = "";
+  elements.valueFilter.value = "all";
   elements.searchFilter.value = "";
   elements.typeFilter.value = data.category;
   refreshCountryOptions("all");
@@ -1253,6 +1436,7 @@ function resetAllFilters() {
   visibleCount = PAGE_SIZE;
   sortState = { key: "year", direction: "asc" };
   clearPageConfig();
+  history.replaceState(null,"",browseURL({},"items"));
   updateSortButtons();
   refreshValueOptions();
   refreshSetOptions();
@@ -1261,6 +1445,7 @@ function resetAllFilters() {
 }
 
 function handleFilterChange(event) {
+  if (event.target === elements.countryFilter) nation = "";
   if (event.target === elements.typeFilter) {
     refreshCountryOptions();
   }
@@ -1298,15 +1483,21 @@ elements.viewTabs.forEach((tab) => {
     const nextView = tab.dataset.view;
     if (nextView === activeView) return;
 
+    const previous = scope();
     activeView = nextView;
     elements.searchFilter.value = "";
-    elements.valueFilter.value = elements.setFilter.value = "all";
+    elements.valueFilter.value = "all";
     visibleCount = PAGE_SIZE;
-    elements.typeFilter.value = data.category;
-    refreshCountryOptions("all");
+    if (nextView === "missing" && previous.geo !== "Canada") {
+      nation = "";
+      previous.geo = previous.geo === "all" ? "all" : "Canada";
+      previous.set = "all";
+    }
+    refreshCountryOptions(previous.geo);
     refreshYearOptions("all");
     refreshValueOptions();
     refreshSetOptions();
+    if ([...elements.setFilter.options].some(o => o.value === previous.set)) elements.setFilter.value = previous.set;
     updateSortButtons();
 
     updateCardView();
@@ -1520,6 +1711,7 @@ window.currencyCollectionApp = {
   refreshFilters: refreshInventoryControls
 };
 setupFilters();
+populateScope();
 restorePageConfig();
 if (data.added || (data.replaced && !getFilteredInventory().some(i => i.id === data.replaced))) {
   resetAllFilters();
@@ -1537,6 +1729,15 @@ if (data.replaced) {
 }
 updateCardView();
 renderInventory(false);
+if (itemMode && query.has("item")) {
+  const target = currentFilteredInventory.find(i => i.id === query.get("item"));
+  if (target) {
+    visibleCount = Math.max(visibleCount,currentFilteredInventory.indexOf(target)+1);
+    renderInventory(false);
+    openCoinOverlay(target);
+    history.replaceState(null,"",browseURL(scope(),"items"));
+  }
+}
 if (data.replaced) {
   elements.grid.querySelector('[data-coin-id="' + CSS.escape(data.replaced) + '"]')?.scrollIntoView({block:'center'});
 }
@@ -1594,11 +1795,22 @@ if (editor) {
   function editItem(item) {
     closeCoinOverlay();
     editor.reset();
-    document.getElementById('editorHeading').textContent = item ? 'Edit item' : 'Add item';
+    const missing=item?.status==='missing';
+    field('recordType').value=missing?'missing':'inventory';
+    for(const key of ['country','quantity','condition','notes','catalog','value']){
+      const control=field(key);
+      control.disabled=missing && key!=='catalog';
+      control.closest('label').hidden=missing && key!=='value';
+    }
+    document.getElementById('editorHeading').textContent = missing ? 'Edit missing item · stays in Missing' : item ? 'Edit item' : 'Add item';
     for (const k of ['id','name','country','year','value','currency','quantity','material','condition','notes','catalog'])
       field(k).value = item?.[k] ?? (k==='quantity'?1:'');
     field('set').value = item?.collectionSet || '';
-    if(data.catalog)field('coinType').value=item?.coinType || 'Regular Circulation';
+    if(data.catalog){
+      field('coinType').value=item?.coinType || 'Regular Circulation';
+      field('region').value=item?.region || '';
+      document.getElementById("regionField").hidden=!item || item.country==="Canada";
+    }
     if(data.catalog&&!item){
       field('country').value='Canada';
       field('currency').value='CAD';
@@ -1607,7 +1819,7 @@ if (editor) {
     coinOptions();
     imageFields.load(item);
     editor.querySelector('[value=save]').textContent = item ? 'Save Changes' : 'Add to Inventory';
-    editor.querySelector('[value=delete]').hidden = !item;
+    editor.querySelector('[value=delete]').hidden = !item || missing;
     editor.hidden = false;
     editor.scrollIntoView({block:'start'});
     field(data.catalog?'year':'name').focus({preventScroll:true});
@@ -1618,7 +1830,11 @@ if (editor) {
   document.getElementById('add').onclick=()=>editItem(null);
   document.getElementById('cancel').onclick=()=>{imageFields.load(null);editor.reset();editor.hidden=true};
   elements.overlayDetails.addEventListener('click', e=>{if(e.target.id==='edit')editItem(overlayItem)});
+  if(data.catalog)field('country').addEventListener("input",()=>{
+    document.getElementById("regionField").hidden=field("country").value==="Canada";
+  });
   field('catalog').onchange=()=>{
+    if(data.catalog)document.getElementById("regionField").hidden=field("catalog").value!=="";
     const selected = (data.catalog || [...missingCoins,...inventory]).find(i=>i.catalog===field('catalog').value);
     if (!selected) {
       const canadian=field('catalog').value==='new';
@@ -1632,7 +1848,7 @@ if (editor) {
   };
   editor.onsubmit=e=>{
     if(e.submitter?.value==='delete'){
-      const message = document.querySelector('a[href="/admin"]') ? 'Move to deleted items?' : 'Request deletion for administrator approval?';
+      const message = data.admin ? 'Move to deleted items?' : 'Request deletion for administrator approval?';
       if(!confirm(message+' This hides the item from public view.'))e.preventDefault();
     }else if(!imageFields.ready())e.preventDefault();
   };
