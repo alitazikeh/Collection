@@ -21,6 +21,7 @@ $path=rtrim(explode('?',$_SERVER['REQUEST_URI'])[0],'/')?:'/';
 $base=dirname(__DIR__);
 $local=PHP_SAPI==='cli-server' && getenv('MC_PREVIEW')==='1';
 if(!$local && ($_SERVER['HTTPS']??'')!=='on') stop(403,'HTTPS required.');
+if($path==='/favicon.ico'){http_response_code(204);exit;}
 if(in_array($path,['/styles.css','/site.css','/collection.js'],true)){
     header('Content-Type: '.(str_ends_with($path,'.css')?'text/css':'text/javascript').'; charset=utf-8');
     readfile($base.($path==='/styles.css'?'/css':'/app').$path);exit;

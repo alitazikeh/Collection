@@ -29,14 +29,11 @@
         </div>
       </div>
 
-      <?php if($user): ?>
       <div class="collection-tabs" role="tablist" aria-label="Collection view">
-        <button class="collection-tab is-active" type="button" data-view="all" aria-selected="true">All <?=h($titles[$path])?></button>
-        <button class="collection-tab" type="button" data-view="inventory" aria-selected="false">Inventory</button>
+        <button class="collection-tab is-active" type="button" data-view="inventory" aria-selected="true">Inventory</button>
         <button class="collection-tab" type="button" data-view="missing" aria-selected="false">Missing</button>
       </div>
 
-      <?php endif ?>
       <div class="browse-tools">
         <nav aria-label="Browse mode" id="modes">
           <a id="collectionsMode">Collections</a><a id="itemsMode">All Items</a>
@@ -52,7 +49,7 @@
         <label>Year<input name="year" list="coinYears" placeholder="Select or enter year" required></label>
         <label>Denomination<input name="value" list="coinValues" placeholder="Select or enter value" required></label>
         <label>Coin name<input name="name" list="coinNames" placeholder="Select or enter name" required></label>
-        <label>Coin type<select name="coinType"><option value="Regular Circulation">Normal Circulation</option><option value="Special">Special Circulation</option></select></label>
+        <label>Coin type<select name="coinType"><option value="Regular Circulation">Regular Circulation</option><option value="Special">All Special</option></select></label>
         <label id="regionField" hidden>Region<select name="region"><option value="">Automatic</option>
         <?php foreach(['Asia','Europe','Africa','North America','South America','Oceania'] as $region): ?>
         <option><?=h($region)?></option>

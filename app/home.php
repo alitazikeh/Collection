@@ -6,7 +6,7 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Manrope:wght@400;600;700;800&display=swap">
 <link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/site.css">
 </head><body><main class="inventory landing">
-<nav class="bar"><a href="/" class="brand"><span aria-hidden="true">✳</span> My Collections</a>
+<nav class="bar"><?php if($path!=='/'): ?><a href="/" class="brand"><span aria-hidden="true">✳</span> My Collections</a><?php endif ?>
 <?php if(!$isAuth): ?><div class="actions"><?= $account ?></div><?php endif ?></nav>
 <?php if($isAuth): ?>
 <section class="signin">
@@ -22,7 +22,7 @@
 <?php elseif($path==='/nips'): ?>
 <section class="signin"><p class="eyebrow">Coming Soon</p><h1>Nips</h1><a href="/">Back to My Collections</a></section>
 <?php else: ?>
-<header class="mast"><h1>My <em>Collections</em></h1></header>
+<header class="mast"><h1>My Collections</h1></header>
 <div class="shelves">
 <?php foreach(array_keys($titles) as $i=>$url): ?>
 <a class="shelf" href="<?=$url?>">

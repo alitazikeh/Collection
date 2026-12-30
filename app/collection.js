@@ -12,7 +12,7 @@ const SPECIAL_SET_FILTER = "__all_special_coins";
 
 let visibleCount = PAGE_SIZE;
 let currentFilteredInventory = [];
-let activeView = data.signedIn ? "all" : "inventory";
+let activeView = "inventory";
 let cardView = "images";
 let sortState = {
   key: "year",
@@ -153,7 +153,7 @@ function getValueAmount(value) {
 }
 
 function uniqueValuesByAmount(items) {
-  return [...new Set(items.map((item) => item.value).filter(Boolean))]
+  return [...new Map(items.filter(i=>i.value).map(i=>[normalize(i.value),i.value])).values()]
     .sort((a, b) => getValueAmount(a) - getValueAmount(b)
       || String(a).localeCompare(String(b), undefined, { numeric: true }));
 }
@@ -164,9 +164,80 @@ function getDecadeLabel(value) {
   return `${Math.floor(sortYear / 10) * 10}s`;
 }
 
+const northAmerica = {
+  Anguilla:"ai", "Antigua and Barbuda":"ag", Aruba:"aw", Bahamas:"bs", "The Bahamas":"bs",
+  Barbados:"bb", Belize:"bz", Bermuda:"bm", "British Virgin Islands":"vg", "Cayman Islands":"ky",
+  "Costa Rica":"cr", Cuba:"cu", Curaçao:"cw", Curacao:"cw", Dominica:"dm", "Dominican Republic":"do",
+  "El Salvador":"sv", Greenland:"gl", Grenada:"gd", Guadeloupe:"gp", Guatemala:"gt", Haiti:"ht",
+  Honduras:"hn", Jamaica:"jm", Martinique:"mq", Mexico:"mx", Montserrat:"ms", Nicaragua:"ni",
+  Panama:"pa", "Puerto Rico":"pr", "Saint Kitts and Nevis":"kn", "Saint Lucia":"lc",
+  "Saint Vincent and the Grenadines":"vc", "Saint Barthélemy":"bl", "Saint Martin":"mf",
+  "Sint Maarten":"sx", "Saint Pierre and Miquelon":"pm", "Trinidad and Tobago":"tt",
+  "Turks and Caicos Islands":"tc", "U.S. Virgin Islands":"vi", "Caribbean Netherlands":"bq"
+};
+const canadianSets = {
+  "Canada 125":"125th Anniversary of Confederation", "Canada 150":"Canada’s 150th Anniversary",
+  "Millennium 1999":"1999 Millennium Collection", "Millennium 2000":"2000 Millennium Collection",
+  "Vancouver 2010":"Vancouver 2010 Olympic and Paralympic Winter Games",
+  "Canadian Flag":"Canadian Flag Anniversary"
+};
+const usSets = {
+  "50 State Quarters":"50 State Quarters (1999–2008)",
+  "DC and U.S. Territories Quarters":"DC & US Territories Quarters (2009)",
+  "America the Beautiful Quarters":"America the Beautiful Quarters (2010–2021)",
+  "Washington Crossing the Delaware":"Washington Crossing the Delaware (2021)",
+  "American Women Quarters":"American Women Quarters (2022–2025)"
+};
+function denomination(item) {
+  const value = formatValueLabel(item.value);
+  if (item.type !== "coin" || !["Canada","United States"].includes(item.country)) return value;
+  const us = item.country === "United States";
+  const cents = Math.round(getValueAmount(item.value)*100);
+  const year = getSortYear(item.year);
+  const names = {1:"Penny",5:!us && year && year<1922?"Five Cents":"Nickel",10:"Dime",25:"Quarter",50:"Half-Dollar",
+    100:us?"Dollar":year>=1987?"Loonie":year && year<=1967?"Silver Dollar":"Dollar",200:"Toonie"};
+  return names[cents] ? (cents<100?cents+"¢":"$"+cents/100)+" – "+names[cents] : value;
+}
+function issueDate(item) {
+  if (item.country!=="Canada" || item.type!=="coin") return item.year;
+  if (item.catalog==="CA-25-2017-stanley-cup-standard" && item.year==="2017") return "1892–2017";
+  const dates = {"Canadian Centennial":"1867–1967","Canada 125":"1867–1992",
+    "Golden Jubilee":"1952–2002","Bluenose 100th Anniversary":"1921–2021"};
+  const range = Object.hasOwn(dates,item.collectionSet) && dates[item.collectionSet];
+  return range && range.endsWith(item.year) ? range : item.year;
+}
+function coinTheme(item) {
+  if (item.type!=="coin" || item.coinType!=="Special") return "";
+  if (item.country==="United States") return Object.hasOwn(usSets,item.collectionSet) ? "" : "Other Special Issues";
+  if (item.country!=="Canada") return "";
+  const key = item.collectionSet+" "+item.name;
+  if (/Millennium/.test(key)) return "Millennium Collection";
+  if (/Vancouver|Lucky Loonie|Cup|Hockey|Canadiens|Maple Leafs|Summit Series/.test(key)) return "Sports & Olympic Games";
+  if (/Veteran|Poppy|War|WWI|Victory|Flanders|Military|Peacekeeping|Legion|Navy|Vimy|Armistice|Soldier|Air Force|Battle|D-Day|Bravery/.test(key)) return "Remembrance & Military";
+  if (/Cancer|Fox|Insulin|Equality|Vote|Volunteers/.test(key)) return "Health & Social Awareness";
+  if (/Legendary Nature|Boreal Forest|Arctic Expedition|Life in the North/.test(key)) return "Nature, Wildlife & Environment";
+  if (/Centennial|Acadia|Constitution|Royal Visit|Confederation|Jacques Cartier|Jubilee|Anniversary|Canada 1[25]|Mounted Police|Settlement|Canadian Flag|Founding|CN Tower/.test(key)) return "Centennial & Historical Anniversaries";
+  return "Other Special Issues";
+}
+function subcategory(i) {
+  if (i.type!=="coin" || !["Canada","United States"].includes(i.country)) return "";
+  if (i.coinType==="Regular Circulation") return denomination(i);
+  return coinTheme(i) || i.collectionSet;
+}
+function groupKeys(items) {
+  return [...new Set(items.map(subcategory).filter(Boolean))];
+}
+function coinFlag(item, large=false) {
+  const code=getCountryCode(item.country);
+  if (!/^[a-z]{2}$/.test(code)) return "";
+  return `<img loading="lazy" class="${large?"flag-placeholder":"country-flag"}" src="https://flagcdn.com/${code}.svg" alt="">`;
+}
+
+
 function getCountryCode(country) {
+  if (Object.hasOwn(northAmerica,country)) return northAmerica[country];
   return {
-    Austria:"at", Belgium:"be", "Cayman Islands":"ky", Chile:"cl", Ecuador:"ec",
+    "Hong Kong":"hk", Cyprus:"cy", "South Korea":"kr", Austria:"at", Belgium:"be", "Cayman Islands":"ky", Chile:"cl", Ecuador:"ec",
     Finland:"fi", France:"fr", Greece:"gr", Guernsey:"gg", Guyana:"gy", Hungary:"hu",
     Iceland:"is", Ireland:"ie", Israel:"il", Jersey:"je", Lithuania:"lt", Netherlands:"nl",
     Poland:"pl", Portugal:"pt", "Saudi Arabia":"sa", Slovakia:"sk", Slovenia:"si",
@@ -280,6 +351,7 @@ function formatValueLabel(value) {
 }
 
 function getDisplayValue(item) {
+  if (item.type==="coin") return denomination(item);
   const value = formatValueLabel(item.value);
 
   if (item.country === "Canada") {
@@ -391,7 +463,7 @@ function getTypeName(item) {
 }
 
 function getItemTypeLabel(item) {
-  return `${getTypeName(item)} ${esc(formatValueLabel(item.value))}`;
+  return `${getTypeName(item)} ${esc(denomination(item))}`;
 }
 
 function clearSelect(select, firstLabel) {
@@ -406,7 +478,7 @@ function addSelectOptions(select, values) {
   values.forEach((value) => {
     const option = document.createElement("option");
     option.value = String(value);
-    option.textContent = select === elements.valueFilter ? formatValueLabel(value) : String(value);
+    option.textContent = select === elements.valueFilter ? formatValueLabel(value) : setTitle(value);
     select.appendChild(option);
   });
 }
@@ -514,28 +586,28 @@ function getCountryContinent(country) {
 }
 
 // Collection links are real URLs. The existing item filters share the same scope.
-const regions = ["Asia","Europe","Africa","North America","South America","Oceania"];
+const regions = data.category==="coin" ? ["North America","South America","Europe","Asia","Africa","Oceania"] : ["Asia","Europe","Africa","North America","South America","Oceania"];
 const query = new URLSearchParams(location.search);
 const editing = Boolean(document.getElementById("editor"));
 const itemMode = query.get("mode") === "items" || Boolean(data.added || data.replaced);
 let nation = query.get("country") || "";
-if (data.signedIn && ["inventory","missing"].includes(query.get("view"))) activeView = query.get("view");
+if (["inventory","missing"].includes(query.get("view"))) activeView = query.get("view");
 
 function geography(item) {
-  if (item.country === "Canada" || (item.type === "banknote" && item.country === "Iran")) return item.country;
+  if (item.country === "Canada" || (item.type==="coin" && item.country==="United States") || (item.type === "banknote" && item.country === "Iran")) return item.country;
   return "continent:" + getCountryGroup(item);
 }
 
 function geographicOptions(items) {
   const populated = new Set(items.map(geography));
-  const priority = data.category === "coin" ? ["Canada"] : ["Iran","Canada"];
+  const priority = data.category === "coin" ? ["Canada","United States"] : ["Iran","Canada"];
   const options = [...priority, ...regions.map(name => "continent:" + name), "continent:Other Countries"];
   return options.filter(key => populated.has(key) ||
     (activeView !== "missing" && data.category === "coin" && key !== "continent:Other Countries"));
 }
 
 function geoLabel(key) {
-  return key.replace(/^continent:/, "");
+  return key.replace(/^(continent|country):/, "");
 }
 
 function scope() {
@@ -545,7 +617,7 @@ function scope() {
 function browseURL({geo="all", country="", set="all"} = {}, mode="collections") {
   const params = new URLSearchParams();
   if (mode === "items") params.set("mode",mode);
-  if (activeView !== (data.signedIn ? "all" : "inventory")) params.set("view",activeView);
+  if (activeView !== "inventory") params.set("view",activeView);
   if (geo !== "all") params.set("geo",geo);
   if (country) params.set("country",country);
   if (set !== "all") params.set("set",set);
@@ -553,9 +625,10 @@ function browseURL({geo="all", country="", set="all"} = {}, mode="collections") 
 }
 
 function setTitle(set) {
-  if (set === NORMAL_SET_FILTER) return "Normal Circulation";
-  if (set === SPECIAL_SET_FILTER) return "Special Circulation";
-  return set;
+  if (set === NORMAL_SET_FILTER) return "Regular Circulation";
+  if (set === SPECIAL_SET_FILTER) return "All Special";
+  if (Object.hasOwn(usSets,set)) return usSets[set];
+  return Object.hasOwn(canadianSets,set) ? canadianSets[set] : set;
 }
 
 function populateScope() {
@@ -570,6 +643,8 @@ function populateScope() {
 
 function progressMarkup(set) {
   if (!data.progress) return "";
+  if (set !== "all" && ![NORMAL_SET_FILTER,SPECIAL_SET_FILTER].includes(set) &&
+      !data.progress.some(row=>row.collectionSet===set)) return "";
   const rows = data.progress.filter(row => {
     if (set === NORMAL_SET_FILTER) return !Number(row.commemorative);
     if (set === SPECIAL_SET_FILTER) return Boolean(Number(row.commemorative));
@@ -589,11 +664,22 @@ function namedSets(items) {
 
 function subdivisions(items, current) {
   const {geo,country,set} = current;
-  if (set !== "all") return [];
+  if (set===NORMAL_SET_FILTER || set===SPECIAL_SET_FILTER) {
+    return groupKeys(items).map(key=>({title:setTitle(key),scope:{geo,country,set:key},
+      items:items.filter(i=>subcategory(i)===key)}));
+  }
+  if (set !== "all") {
+    if (geo!=="Canada" || !items.some(i=>coinTheme(i)===set)) return [];
+    // Keep a direct path to every individual set, including single-issue themes.
+    const groups=namedSets(items).filter(key=>key!==set);
+    if (items.some(i=>!i.collectionSet)) return [];
+    return groups.map(key=>({title:setTitle(key),scope:{geo,country,set:key},
+      items:items.filter(i=>i.collectionSet===key)}));
+  }
   if (geo === "all") {
     return geographicOptions(items).map(key => ({
       title:geoLabel(key), scope:{geo:key}, items:items.filter(i => geography(i) === key)
-    })).filter(g => g.items.length);
+    })).filter(g => g.items.length || (activeView==="inventory" && data.category==="coin"));
   }
   if (isContinentFilter(geo) && !country) {
     const countries = uniqueSorted(items,"country");
@@ -602,7 +688,9 @@ function subdivisions(items, current) {
     }));
   }
   const sets = namedSets(items);
-  if (geo === "Canada" && data.category === "coin") sets.unshift(NORMAL_SET_FILTER,SPECIAL_SET_FILTER);
+  if (["Canada","United States"].includes(geo) && data.category === "coin") {
+    sets.splice(0,sets.length,NORMAL_SET_FILTER,SPECIAL_SET_FILTER);
+  }
   return sets.map(key => ({
     title:setTitle(key), scope:{geo,country,set:key}, items:items.filter(i => matchesSetFilter(i,key))
   })).filter(g => g.items.length);
@@ -638,15 +726,15 @@ function albumCard(group) {
   const matches = i => matchesCountrySelection(i,next.geo) && (!next.country || i.country === next.country)
     && matchesSetFilter(i,next.set || "all");
   const owned = inventory.filter(matches);
-  const pictures = owned.some(i=>i.frontImage||i.backImage) ? owned : items;
+  const pictures = activeView !== "missing" && owned.some(i=>i.frontImage||i.backImage) ? owned : items;
   const children = subdivisions(items,{set:"all",...next});
-  const skip = !children.length || (children.length === 1 && children[0].items.length === items.length);
+  const skip = !children.length || (children.length === 1 && children[0].items.length === items.length && !["Canada","United States"].includes(next.geo));
   const href = browseURL(next,skip ? "items" : "collections");
   const progress = next.geo === "Canada" ? progressMarkup(next.set || "all") : "";
   return `<a class="album" href="${esc(href)}">
     ${cover(pictures,title)}
     <span class="album-caption"><strong>${esc(title)}</strong>
-    <small>${owned.length} owned ${owned.length === 1 ? "item" : "items"}</small></span>
+    <small>${items.length} ${activeView==="missing"?"missing":"owned"} ${items.length===1?"item":"items"}</small></span>
     ${progress ? '<span class="album-progress">'+progress+'</span>' : ""}
   </a>`;
 }
@@ -696,6 +784,9 @@ document.addEventListener("error",event => {
 },true);
 
 function getCountryGroup(item) {
+  if (item.type==="coin" && Object.hasOwn(northAmerica,item.country)) return "North America";
+  if (item.type==="coin" && ["Hong Kong","South Korea","Japan"].includes(item.country)) return "Asia";
+  if (item.type==="coin" && item.country==="Cyprus") return "Europe";
   if (item.region) return item.region;
   if (item.country === "Iran") return "Asia";
   if (item.country === "United States") return "North America";
@@ -711,12 +802,13 @@ function isContinentFilter(value) {
 }
 
 function matchesCountrySelection(item, selection) {
+  if (selection.startsWith("country:")) return item.country===geoLabel(selection);
   return (selection === "all" || geography(item) === selection) && (!nation || item.country === nation);
 }
 
 function getActiveItems() {
   if (activeView === "missing") return missingCoins;
-  return activeView === "all" ? inventory.concat(missingCoins) : inventory;
+  return inventory;
 }
 
 function updateInventoryTitle() {
@@ -756,6 +848,10 @@ function refreshCountryOptions(preferredValue = elements.countryFilter.value) {
     if (!isContinentFilter(key)) option.className = "priority-country-option";
     elements.countryFilter.add(option);
   }
+  if (data.category==="coin" && activeView==="inventory") {
+    const countries = uniqueSorted(inventory.filter(i=>isContinentFilter(geography(i))),"country");
+    for (const name of countries) elements.countryFilter.add(new Option(name,"country:"+name));
+  }
   elements.countryFilter.value = [...elements.countryFilter.options].some((option) => option.value === preferredValue)
     ? preferredValue
     : "all";
@@ -771,7 +867,7 @@ function getItemsForCountryOptions(options = {}) {
   return getActiveItems().filter((item) => {
     return (type === "all" || item.type === type)
       && matchesCountrySelection(item, country)
-      && (value === "all" || item.value === value)
+      && (value === "all" || normalize(item.value) === normalize(value))
       && (decade === "all" || getDecadeLabel(item.year) === decade);
   });
 }
@@ -780,10 +876,11 @@ function refreshValueOptions() {
   const currentValue = elements.valueFilter.value;
   const items = getItemsForCountryOptions({ ignoreValue: true });
   const values = uniqueValuesByAmount(items);
-  if (data.category === "coin" && ["all", "Canada"].includes(elements.countryFilter.value)) {
-    // Include Canadian denominations with no catalog rows without creating inventory.
-    for (const value of ["1 cent", "5 cents", "10 cents", "25 cents", "1 dollar", "2 dollars"]) {
-      if (!values.includes(value)) values.push(value);
+  if (data.category === "coin" && ["Canada","United States"].includes(elements.countryFilter.value)) {
+    const us = elements.countryFilter.value==="United States";
+    for (const value of ["1 cent", "5 cents", "10 cents", "25 cents", "50 cents", "1 dollar", "2 dollars"]) {
+      if (us && value==="2 dollars") continue;
+      if (!values.some(v=>normalize(v)===value)) values.push(us?formatValueLabel(value):value);
     }
     values.sort((a, b) => getValueAmount(a) - getValueAmount(b));
   }
@@ -791,25 +888,22 @@ function refreshValueOptions() {
   clearSelect(elements.valueFilter, "All values");
   elements.valueFilter.disabled = values.length === 0;
   addSelectOptions(elements.valueFilter, values);
+  const country = elements.countryFilter.value;
+  if (data.category==="coin" && ["Canada","United States"].includes(country)) {
+    for (const option of [...elements.valueFilter.options].slice(1)) {
+      const examples=items.filter(i=>i.value===option.value);
+      const labels=[...new Set(examples.map(denomination))];
+      option.textContent=labels.length ? labels.join(" / ") : denomination({country,type:"coin",value:option.value});
+    }
+  }
 
   elements.valueFilter.value = values.includes(currentValue) ? currentValue : "all";
 }
 
-function getSetOptionItems() {
-  const type = elements.typeFilter.value;
-  const country = elements.countryFilter.value;
-
-  if (activeView === "missing" && country === "Canada" && (type === "all" || type === "coin")) {
-    return missingCoins.filter((item) => item.country === "Canada" && item.type === "coin");
-  }
-
-  return getItemsForCountryOptions();
-}
-
 function refreshSetOptions() {
   const currentSet = elements.setFilter.value;
-  const optionItems = getSetOptionItems();
-  const sets = uniqueSorted(optionItems, "collectionSet");
+  const optionItems = getItemsForCountryOptions();
+  const sets = [...new Set([...groupKeys(optionItems), ...uniqueSorted(optionItems,"collectionSet")])];
   const showCoinQuickOptions = optionItems.some((item) => item.type === "coin");
   const quickValues = showCoinQuickOptions ? [NORMAL_SET_FILTER, SPECIAL_SET_FILTER] : [];
   const availableValues = ["all", ...quickValues, ...sets];
@@ -817,8 +911,8 @@ function refreshSetOptions() {
   clearSelect(elements.setFilter, "All Collection Sets");
   elements.setFilter.disabled = optionItems.length === 0;
   if (!elements.setFilter.disabled && showCoinQuickOptions) {
-    addSetQuickOption(NORMAL_SET_FILTER, "All Normal Circulation");
-    addSetQuickOption(SPECIAL_SET_FILTER, "All Special Circulation");
+    addSetQuickOption(NORMAL_SET_FILTER, "Regular Circulation");
+    addSetQuickOption(SPECIAL_SET_FILTER, "All Special");
   }
   addSelectOptions(elements.setFilter, sets);
 
@@ -914,7 +1008,7 @@ function matchesSetFilter(item, set) {
   if (set === "all") return true;
   if (set === NORMAL_SET_FILTER) return item.coinType === "Regular Circulation";
   if (set === SPECIAL_SET_FILTER) return item.coinType === "Special";
-  return item.collectionSet === set;
+  return item.collectionSet === set || subcategory(item) === set;
 }
 
 function getFilteredInventory() {
@@ -939,14 +1033,14 @@ function getFilteredInventory() {
       item.value,
       item.material,
       item.condition,
-      item.quantity,
+      designName(item), denomination(item), issueDate(item), subcategory(item), setTitle(item.collectionSet),
       item.notes
     ].join(" "));
 
     return (!search || searchableText.includes(search))
       && (type === "all" || item.type === type)
       && matchesCountrySelection(item, country)
-      && (value === "all" || item.value === value)
+      && (value === "all" || normalize(item.value) === normalize(value))
       && matchesSetFilter(item, set)
       && (decade === "all" || getDecadeLabel(item.year) === decade);
   }).sort((a, b) => {
@@ -985,12 +1079,13 @@ function getFaceMarkup(item, side) {
     return `<img${face} loading="lazy" decoding="async" src="${esc(image)}" alt="${sideLabel} of ${esc(label(item.name))}">`;
   }
 
+  if (item.type==="coin" && !hasAnyImage(item)) return coinFlag(item,true) || facePlaceholder(sideLabel);
   return facePlaceholder(sideLabel);
 }
 
 function getImageMarkup(item) {
-  const firstSide = item.type === "coin" ? "back" : "front";
-  const secondSide = item.type === "coin" ? "front" : "back";
+  const firstSide = item.type === "coin" && hasImage(item,"back") ? "back" : "front";
+  const secondSide = firstSide === "back" ? "front" : "back";
 
   return `
     <button class="coin-flip" type="button" aria-label="Flip ${esc(label(item.name))} to the other side">
@@ -1016,45 +1111,16 @@ function getCoinFaceDescription(item, side) {
   if (item.country !== "Canada") return "";
 
   const sortYear = getSortYear(item.year);
-  const value = normalize(item.value);
 
   if (side === "front") {
+    if (sortYear && sortYear < 1937) return "";
     if (sortYear && sortYear <= 1952) return "King George VI effigy";
     if (sortYear >= 2024) return "King Charles III effigy";
     if (sortYear === 2023) return "Transition monarch effigy, Queen Elizabeth II or King Charles III";
     return "Queen Elizabeth II effigy";
   }
 
-  if (isCanadianSpecialCoin(item)) {
-    return item.name;
-  }
-
-  if (value === "1 cent") {
-    if (String(item.year) === "1867-2017") return "Canada 150 commemorative design";
-    if (String(item.year) === "1867-1967") return "Rock dove centennial design";
-    return "Two maple leaves on one twig";
-  }
-
-  if (value === "5 cents") {
-    if (String(item.year) === "1949") return "Newfoundland joining Confederation commemorative design";
-    if (String(item.year) === "1867-1997") return "Canada 125 commemorative design";
-    return "Beaver design";
-  }
-
-  if (value === "10 cents") {
-    if (String(item.year) === "1867-1967") return "Mackerel centennial design";
-    if (String(item.year) === "1921-2021") return "Bluenose 100th anniversary design";
-    return "Bluenose schooner design";
-  }
-
-  if (value === "25 cents") {
-    if (String(item.year) === "1952-2002") return "Queen Elizabeth II Golden Jubilee commemorative design";
-    return "Caribou design";
-  }
-
-  if (value === "1 dollar") return "Common loon design";
-  if (value === "2 dollars") return "Polar bear design";
-  return "Reverse coin design";
+  return item.name || "Reverse coin design";
 }
 
 function getWatchButton(item) {
@@ -1082,24 +1148,39 @@ function isCanadianSpecialCoin(item) {
     && item.coinType === "Special";
 }
 
+const parkNames = {
+  "Great Basin":"Great Basin National Park","Mount Rushmore":"Mount Rushmore National Memorial",
+  Everglades:"Everglades National Park", Saratoga:"Saratoga National Historical Park",
+  "Harpers Ferry":"Harpers Ferry National Historical Park","Theodore Roosevelt":"Theodore Roosevelt National Park",
+  "Effigy Mounds":"Effigy Mounds National Monument","Apostle Islands":"Apostle Islands National Lakeshore",
+  "Pictured Rocks":"Pictured Rocks National Lakeshore",Voyageurs:"Voyageurs National Park"
+};
+function designName(item) {
+  if (item.country==="United States" && item.collectionSet==="America the Beautiful Quarters"
+      && Object.hasOwn(parkNames,item.name)) return parkNames[item.name];
+  return item.name;
+}
 function getCoinDisplayName(item) {
-  return item.type === "coin" && item.coinType !== "Regular Circulation" ? item.name.trim() : "";
+  if (item.type !== "coin") return "";
+  const variant = /^(colored|uncolored|non-colored)$/i.test(item.variant) ?
+    (/^colored$/i.test(item.variant)?"Colored":"Non-Colored") : "";
+  return [designName(item).trim(),variant].filter(Boolean).join(" · ");
 }
 
 function isSpecialListItem(item) {
-  return isCanadianSpecialCoin(item);
+  return item.type === "coin";
 }
 
 function getListYearLabel(item) {
-  const baseYear = label(item.year);
+  const baseYear = label(issueDate(item));
   if (item.type === "banknote") {
     const languageMatch = String(item.name || "").match(/\((English|French)\)/i);
     const language = languageMatch ? ` (${languageMatch[1]})` : "";
-    return `${esc(formatValueLabel(item.value))}${language}`;
+    return `${esc(denomination(item))}${language}`;
   }
   if (!isSpecialListItem(item)) return baseYear;
 
-  const detail = label(item.name)
+  const detail = label(getCoinDisplayName(item))
     .replace(/^Canadian\s+/i, "")
     .replace(/\s+Coin$/i, "")
     .trim();
@@ -1109,7 +1190,7 @@ function getListYearLabel(item) {
 
 function getListPrimaryGroup(item) {
   if (item.type === "coin") {
-    return formatValueLabel(item.value);
+    return denomination(item);
   }
 
   if (item.type === "banknote") {
@@ -1178,14 +1259,14 @@ function renderListHeader() {
 }
 
 function renderCard(item) {
-  const coinDisplayName = item.type === "coin" && item.country === "Canada" ? getCoinDisplayName(item) : item.country;
+  const coinDisplayName = item.type === "coin" ? getCoinDisplayName(item) : item.country;
   const owned = item.status === "owned";
   return `
     <article class="inventory-card ${item.type} ${item.status === "missing" ? "missing" : ""}" data-coin-id="${esc(item.id)}">
       ${data.signedIn ? `<span role="img" aria-label="${owned ? 'Owned' : 'Missing'}" class="ownership ${owned ? 'owned' : 'absent'}">${owned ? '✓' : '✕'}</span>` : ""}
       <div class="list-row">
-        <span class="list-year">${esc(label(item.year))}</span>
-        <span class="list-value">${esc(formatValueLabel(item.value))}</span>
+        <span class="list-year">${esc(label(issueDate(item)))}</span>
+        <span class="list-value">${esc(denomination(item))}</span>
         <span class="list-type">${getTypeName(item)}</span>
         <span class="list-action">${getListActionMarkup(item)}</span>
       </div>
@@ -1193,9 +1274,10 @@ function renderCard(item) {
         ${getImageMarkup(item)}
       </div>
       <div class="item-quick">
-        <span class="item-value">${esc(formatValueLabel(item.value))}</span>
+        <span class="item-value">${esc(denomination(item))}</span>
         ${coinDisplayName ? `<span class="item-name">${esc(coinDisplayName)}</span>` : ""}
-        <span class="item-year">${esc(label(item.year))}</span>
+        ${item.type==="coin" ? `<span class="item-country">${esc(item.country)} ${coinFlag(item)}</span>` : ""}
+        <span class="item-year">${esc(label(issueDate(item)))}</span>
       </div>
       ${item.editable ? '<button type="button" class="collection-tab card-edit">Edit</button>' : ""}
     </article>
@@ -1213,7 +1295,7 @@ function getOverlayFavoriteAction(item) {
 }
 
 function renderOverlayDetails(item) {
-  const coinDisplayName = getCoinDisplayName(item);
+  const coinDisplayName = designName(item);
   const countryCode = getCountryCode(item.country);
   const flag = countryCode ? `<img class="country-flag" src="https://flagcdn.com/${countryCode}.svg" alt="${esc(label(item.country))} flag">` : "";
 
@@ -1225,9 +1307,9 @@ function renderOverlayDetails(item) {
     <dl>
       <div><dt>Value</dt><dd>${esc(getDisplayValue(item))}</dd></div>
       <div><dt>Name</dt><dd>${esc(coinDisplayName || item.name)}</dd></div>
-      <div><dt>Year</dt><dd>${esc(label(item.year))}</dd></div>
-      <div><dt>Type</dt><dd>${esc(item.coinType === "Regular Circulation" ? "Normal Circulation" : item.coinType === "Special" ? "Special Circulation" : getTypeName(item))}</dd></div>
-      <div><dt>Set</dt><dd>${esc(getSetLabel(item))}</dd></div>
+      <div><dt>Year</dt><dd>${esc(label(issueDate(item)))}</dd></div>
+      <div><dt>Type</dt><dd>${esc(item.coinType === "Regular Circulation" ? "Regular Circulation" : item.coinType === "Special" ? "All Special" : getTypeName(item))}</dd></div>
+      <div><dt>Set</dt><dd>${esc(setTitle(getSetLabel(item)))}</dd></div>
       <div><dt>Material</dt><dd>${esc(getCoinMaterial(item))}</dd></div>
       <div><dt>Condition</dt><dd>${esc(label(item.condition))}</dd></div>
       <div><dt>Key Collectibles</dt><dd>${esc(getKeyCollectibles(item))}</dd></div>

@@ -126,7 +126,7 @@ foreach(query('SELECT i.*,c.variant,c.commemorative,f.user_id AS favorite FROM i
  LEFT JOIN favorites f ON f.item_id=i.item_id AND f.category=i.category AND f.user_id=?
  WHERE i.visibility="active" AND i.category=? ORDER BY i.item_id',$user['id']??null,$cat) as $r)$items[$r['item_id']]=present($r);
 $missing=[];
-if($user)foreach(query('SELECT * FROM canadian_missing WHERE category=? AND country=?',$cat,'Canada') as $r)$missing[]=present($r,true);
+foreach(query('SELECT * FROM canadian_missing WHERE category=? AND country=?',$cat,'Canada') as $r)$missing[]=present($r,true);
 // Catalog photos travel with the design. Individual photos and edits take precedence.
 if($cat==='coin'){
     $sides=[];
@@ -177,8 +177,8 @@ foreach(query('SELECT change_id,item_id,side,change_type,is_generated,source_cre
 }
 $catalog=$editing?query('SELECT * FROM catalog_items WHERE category=? ORDER BY year_label,name',$cat)->fetchAll():[];
 $payload=['items'=>array_values($items),'csrf'=>$csrf,'category'=>$cat,'title'=>$titles[$path],'signedIn'=>(bool)$user,'scope'=>hash('sha256',($user['id']??'guest').$cat)];
+$payload['missing']=$missing;
 if($user){
-    $payload['missing']=$missing;
     // One row per approved Canadian type, even for multiple copies or pending deletions.
     $payload['progress']=query("SELECT c.collection_set AS collectionSet, c.commemorative,
         COUNT(*) AS total, SUM(COALESCE(i.owned,0)) AS owned, SUM(i.catalog_id IS NULL) AS missing
@@ -190,8 +190,8 @@ if($user){
         WHERE c.category=? AND c.country='Canada'
         GROUP BY c.collection_set,c.commemorative",$cat)->fetchAll();
 }
-else foreach($payload['items'] as &$guestItem){
-    unset($guestItem['status'],$guestItem['notes'],$guestItem['quantity'],$guestItem['editable'],$guestItem['favorite']);
+else foreach(['items','missing'] as $list)foreach($payload[$list] as &$guestItem){
+    unset($guestItem['notes'],$guestItem['quantity'],$guestItem['editable'],$guestItem['favorite']);
 }
 unset($guestItem);
 if($editing){

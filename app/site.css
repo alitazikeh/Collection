@@ -229,3 +229,17 @@ progress::-webkit-progress-value { background:var(--note) }
 .album-cover .album-flags img:only-of-type{width:55%}
 .album-medallion{display:grid;place-items:center;width:30%;aspect-ratio:1;border-radius:50%;color:#64431a;font:700 1.3rem Georgia;background:radial-gradient(circle at 35% 28%,#fff0bb,#dcac60 70%,#aa773a);border:5px double #936728;box-shadow:0 10px 18px #35200840}
 .album-flags:has(img) .album-medallion{display:none}
+
+.landing .bar:has(.actions:only-child) { justify-content:flex-end }
+.landing .mast { padding:12px 0 26px }
+.landing .mast h1 { font:700 clamp(2rem,6vw,4.75rem)/1.12 Manrope,sans-serif; letter-spacing:-.045em; color:var(--ink) }
+.view-images .coin .item-quick { grid-template-columns:minmax(0,1fr) auto; gap:5px 8px; text-align:left; padding:12px; white-space:normal }
+.view-images .coin .item-year { grid-column:2; grid-row:1 }
+.view-images .coin .item-name,.view-images .coin .item-country { grid-column:1/-1; text-align:left; line-height:1.4; overflow-wrap:anywhere; white-space:normal; text-overflow:clip }
+.item-country { display:flex; gap:6px; align-items:center; flex-wrap:wrap }
+.item-country img { width:20px; height:14px; object-fit:contain }
+.coin .coin-face .flag-placeholder { width:58%; height:60%; border-radius:0; object-fit:contain; box-shadow:none }
+@media(max-width:540px) {
+  .view-images .coin .item-quick { grid-template-columns:1fr }
+  .view-images .coin .item-year { grid-column:1; grid-row:auto; text-align:left }
+}
