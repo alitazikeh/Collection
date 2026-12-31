@@ -5,7 +5,8 @@ header_remove('X-Powered-By');
 header('Cache-Control: private, no-store');
 header('X-Content-Type-Options: nosniff');
 header('Referrer-Policy: no-referrer');
-header("Content-Security-Policy: default-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' blob: https://flagcdn.com; form-action 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'");
+$policy = "Content-Security-Policy: default-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' blob: https://flagcdn.com; form-action 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'";
+header($policy);
 function stop(int $code, string $msg='Unavailable'): never { http_response_code($code); exit($msg); }
 function go(string $url): never { header('Location: '.$url,true,303);exit; }
 function h($v){return htmlspecialchars((string)$v,ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8');}
@@ -22,7 +23,7 @@ $base=dirname(__DIR__);
 $local=PHP_SAPI==='cli-server' && getenv('MC_PREVIEW')==='1';
 if(!$local && ($_SERVER['HTTPS']??'')!=='on') stop(403,'HTTPS required.');
 if($path==='/favicon.ico'){http_response_code(204);exit;}
-if(in_array($path,['/styles.css','/site.css','/collection.js'],true)){
+if(in_array($path,['/styles.css','/site.css','/collection.js','/back.js'],true)){
     header('Content-Type: '.(str_ends_with($path,'.css')?'text/css':'text/javascript').'; charset=utf-8');
     readfile($base.($path==='/styles.css'?'/css':'/app').$path);exit;
 }
@@ -102,6 +103,7 @@ if(in_array($path,['/banknote','/coin'],true)){
     $cat=substr($path,1);
     $canAdd=$admin||(($user['role_name']??null)==='contributor'&&$user['edit_category']===$cat);
     $editing=$canAdd;
+    if($editing)header($policy."; connect-src 'self' https://api.openverse.org https://en.wikipedia.org https://upload.wikimedia.org https://live.staticflickr.com;");
     $asset=$_GET['asset']??'';
     if(!$write && in_array($asset,['image-editor.js','webp-worker.js','webp_enc.js','webp_enc.wasm','meta.js'],true)){
         if(!$editing)stop(403);

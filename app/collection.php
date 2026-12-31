@@ -8,12 +8,13 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Manrope:wght@400;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/site.css">
+<script defer src="/back.js"></script>
 </head>
 <body>
   <main>
     <section class="inventory" id="inventory" aria-labelledby="inventory-title">
       <header class="bar collection-header">
-        <a class="brand" href="/">← My Collections</a>
+        <div class="brand-block"><a class="brand" href="/">My Collection</a><a class="back-link" href="/"><span aria-hidden="true">←</span> Back</a></div>
         <nav class="actions" aria-label="Account"><?=$account?></nav>
       </header>
       <nav id="crumbs" aria-label="Breadcrumb"></nav>
@@ -29,18 +30,14 @@
         </div>
       </div>
 
-      <div class="collection-tabs" role="tablist" aria-label="Collection view">
-        <button class="collection-tab is-active" type="button" data-view="inventory" aria-selected="true">Inventory</button>
-        <button class="collection-tab" type="button" data-view="missing" aria-selected="false">Missing</button>
-      </div>
+      <?php if($user): ?><div hidden class="collection-tabs" role="tablist" aria-label="Collection view">
+        <button class="collection-tab" role="tab" type="button" data-view="all" aria-selected="false">All Items</button>
+        <button class="collection-tab is-active" role="tab" type="button" data-view="inventory" aria-selected="true">Inventory</button>
+        <button class="collection-tab" role="tab" type="button" data-view="missing" aria-selected="false">Missing</button>
+      </div><?php endif ?>
 
-      <div class="browse-tools">
-        <nav aria-label="Browse mode" id="modes">
-          <a id="collectionsMode">Collections</a><a id="itemsMode">All Items</a>
-        </nav>
-      </div>
       <?php if($user): ?><section id="completion" aria-label="Canadian collection progress" hidden></section><?php endif ?>
-      <div id="albums" class="<?=$cat?>-albums" hidden></div>
+
       <?php if($editing): ?>
       <form class="inventory-editor edit" action="<?=$path?>" id="editor" method="post" enctype="multipart/form-data" hidden>
         <?=$token?><input type="hidden" name="id"><input type="hidden" name="recordType" value="inventory">
@@ -73,9 +70,11 @@
           <div>Current<img class="current" hidden alt="Current <?=$side?>"><small>No image</small></div>
           <div>New<img class="pending" hidden alt="New <?=$side?>"><small>No replacement</small></div>
         </div>
-        <label class="dropzone">Drop a JPEG, PNG or WebP here
+        <div class="image-choices"><label class="dropzone">Drop a JPEG, PNG or WebP here
           <input type="file" aria-label="Choose <?=$side?> image" accept="image/png,image/jpeg,image/webp,.webp">
         </label>
+        <button type="button" class="collection-tab find-online">Find Image Online</button></div>
+        <div class="online-results" aria-live="polite" hidden></div>
         <small role="status">Choose up to 24 MB. Save up to 2 MB per side.</small>
         <div class="actions"><button type="button" class="collection-tab edit-image" disabled>Edit Image</button>
         <button type="button" class="collection-tab discard" hidden>Discard replacement</button></div>
@@ -89,13 +88,6 @@
       <?php require __DIR__.'/image-editor.php'; ?>
       <?php endif ?>
 
-      <div id="itemsView" hidden>
-      <div class="display-options" aria-label="Result view">
-        <span>View</span>
-        <button class="view-option is-active" type="button" data-card-view="images" aria-pressed="true">Image</button>
-        <button class="view-option" type="button" data-card-view="list" aria-pressed="false">List</button>
-      </div>
-
       <div class="sticky-tools">
         <form class="filters" id="filters" aria-label="Inventory filters">
           <label class="filter-search">
@@ -103,43 +95,15 @@
             <input id="searchFilter" type="search" placeholder="Search name, country, notes...">
           </label>
 
-          <button class="mobile-filter-toggle" type="button" id="mobileFilterToggle" aria-expanded="false" aria-controls="filters">
+          <div class="display-options" aria-label="Result view">
+            <span>View</span>
+            <button class="view-option is-active" type="button" data-card-view="images" aria-pressed="true">Image</button>
+            <button class="view-option" type="button" data-card-view="list" aria-pressed="false">List</button>
+          </div>
+
+          <button class="mobile-filter-toggle" type="button" id="mobileFilterToggle" aria-expanded="false" aria-controls="filterPanel">
             Filter
           </button>
-
-          <label>
-            Collection
-            <select id="switch"><option value="/coin" <?=$cat==='coin'?'selected':''?>>Coins</option><option value="/banknote" <?=$cat==='banknote'?'selected':''?>>Banknotes</option></select>
-            <input type="hidden" id="typeFilter" value="<?=$cat?>">
-          </label>
-
-          <label>
-            Country
-            <select id="countryFilter">
-              <option value="all">All Countries</option>
-            </select>
-          </label>
-
-          <label>
-            Value
-            <select id="valueFilter">
-              <option value="all">All values</option>
-            </select>
-          </label>
-
-          <label>
-            Collection set
-            <select id="setFilter">
-              <option value="all">All Collection Sets</option>
-            </select>
-          </label>
-
-          <label>
-            Year
-            <select id="yearFilter">
-              <option value="all">All years</option>
-            </select>
-          </label>
 
           <div class="sort-label">
             <span>Sort by</span>
@@ -151,13 +115,51 @@
             </div>
           </div>
 
-          <button class="reset-button" type="button" id="resetFilters">Clear filter</button>
+          <div id="filterPanel" hidden>
+            <div class="filter-field">
+              Collection
+              <select id="switch"><option value="/coin" <?=$cat==='coin'?'selected':''?>>Coins</option><option value="/banknote" <?=$cat==='banknote'?'selected':''?>>Banknotes</option></select>
+              <input type="hidden" id="typeFilter" value="<?=$cat?>">
+            </div>
+
+            <div class="filter-field">
+              Country
+              <select id="countryFilter">
+                <option value="all">All Countries</option>
+              </select>
+            </div>
+
+            <div class="filter-field">
+              Value
+              <select id="valueFilter">
+                <option value="all">All values</option>
+              </select>
+            </div>
+
+            <div class="filter-field">
+              Collection set
+              <select id="setFilter">
+                <option value="all">All Collection Sets</option>
+              </select>
+            </div>
+
+            <div class="filter-field">
+              Year
+              <select id="yearFilter">
+                <option value="all">All years</option>
+              </select>
+            </div>
+
+            <button class="reset-button" type="button" id="resetFilters">Clear Filters</button>
+          </div>
         </form>
+      </div>
+      <div id="albums" class="<?=$cat?>-albums" hidden></div>
+      <div id="itemsView" hidden>
 
         <div class="result-line">
           <p><strong id="resultCount">0</strong> item(s) found. Showing <strong id="shownCount">0</strong>.</p>
         </div>
-      </div>
 
       <div class="inventory-grid view-images" id="inventoryGrid" aria-live="polite"></div>
       <p class="empty-state" id="emptyState" hidden>No inventory items match these filters.</p>

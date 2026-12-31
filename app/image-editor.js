@@ -23,6 +23,7 @@ const imageFields = (() => {
   }
   const optimizeHint='Use Edit Image → Optimize Image → Recommended Optimization before saving (2 MB max).';
   function update(s,file,source=file,settings=null) {
+    clearSearch(s);
     s.version++;
     Object.assign(s,{file,source,settings,busy:false,needsResize:false});
     preview(s.pending,file);
@@ -80,7 +81,176 @@ const imageFields = (() => {
       s.message.textContent = 'Selection rejected. '+e.message;
     }
   }
+  function clearSearch(s){
+    s.search?.abort();
+    s.results.querySelectorAll('img').forEach(img=>URL.revokeObjectURL(img.src));
+    s.results.replaceChildren();
+    s.results.hidden=true;
+    s.find.disabled=false;
+    s.search=null;
+  }
+
+  let cachedSearch;
+  let openverseRetry=0;
+  async function wikiImages(request,country,value,kind){
+    const terms=[country,value,kind==='banknote'?'banknote':'','filetype:bitmap'].join(' ');
+    const params=new URLSearchParams({action:'query',format:'json',formatversion:2,origin:'*',
+      generator:'search',gsrnamespace:6,gsrsearch:terms,gsrlimit:30,
+      prop:'imageinfo',iiprop:'url|mime',iiurlwidth:960});
+    const result=await (await request('https://en.wikipedia.org/w/api.php?'+params)).json();
+    if(result.error)throw Error(result.error.code);
+    return (result.query?.pages||[]).flatMap(page=>{
+      const info=page.imageinfo?.[0];
+      if(page.imagerepository!=='shared'||!info?.url.startsWith('https://upload.wikimedia.org/'))return [];
+      const thumb=info.thumburl||info.url;
+      if(!thumb.startsWith('https://upload.wikimedia.org/'))return [];
+      return [{url:info.url,title:page.title.slice(5),thumb,
+        source:'https://commons.wikimedia.org/wiki/'+encodeURIComponent(page.title),
+        creator:'Wikimedia Commons',license:'Check license'}];
+    });
+  }
+  async function findOnline(s){
+    clearSearch(s);
+    const read=key=>$('editor').elements.namedItem(key).value.trim();
+    const country=read('country'), value=read('value'), year=read('year'), design=read('name');
+    const kind=location.pathname.startsWith('/coin')?'coin':'banknote';
+    const front=s.side==='front';
+    const obverse=/\b(obverse|front|recto|avers)\b/i;
+    const reverse=/\b(reverse|back|rear|verso|revers)\b/i;
+    const opposite=front?reverse:obverse;
+    const wanted=front?obverse:reverse;
+    const note=document.createElement('small');
+    s.results.hidden=false;
+    s.results.append(note);
+    if(!country||!value||!year){
+      note.textContent='Enter country, denomination and year first.';
+      return;
+    }
+    s.find.disabled=true;
+    note.textContent='Searching for the '+s.side+'…';
+    const controller=s.search=new AbortController();
+    const timer=setTimeout(()=>controller.abort(),20000);
+    const request=async url=>{
+      const response=await fetch(url,{signal:controller.signal,credentials:'omit',referrerPolicy:'no-referrer'});
+      if(response.status===429){
+        if(url.startsWith('https://api.openverse.org/')){
+          const body=await response.json().catch(()=>({}));
+          const wait=Number(body.detail?.match(/in (\d+) seconds/)?.[1])||300;
+          openverseRetry=Date.now()+wait*1000;
+        }
+        throw Error('rate');
+      }
+      if(!response.ok)throw Error('HTTP '+response.status);
+      return response;
+    };
+    const matches=new Map();
+    try{
+      // Share the candidate pool between sides. Rank year, design and side locally.
+      const q=[country,value,kind].join(' ').slice(0,200);
+      let rows=cachedSearch?.q===q ? cachedSearch.rows : null;
+      if(!rows){
+        if(Date.now()>=openverseRetry){
+          try{
+            const params=new URLSearchParams({q,page_size:20,license:'cc0,pdm,by,by-sa'});
+            const result=await (await request('https://api.openverse.org/v1/images/?'+params)).json();
+            rows=result.results?.filter(row=>/^[a-f0-9-]{36}$/i.test(row.id)).map(row=>({
+              title:row.title,url:row.url,creator:row.creator,license:row.license,
+              thumb:'https://api.openverse.org/v1/images/'+row.id+'/thumb/',
+              source:'https://openverse.org/image/'+row.id+'/'}));
+          }catch(error){
+            if(controller.signal.aborted)throw error;
+          }
+        }
+        if(!rows?.length)rows=await wikiImages(request,country,value,kind);
+        cachedSearch={q,rows};
+      }
+      for(const row of rows){
+        const title=row.title||'';
+        if(opposite.test(title)&&!wanted.test(title))continue;
+        if(/money\s*clip|cufflinks?|jewelry|pendant|earrings?|comparison/i.test(title))continue;
+        if(/\b(18|19|20)\d\d\b/.test(title)&&/^\d{4}$/.test(year)&&!title.includes(year))continue;
+        const words=title.toLowerCase();
+        const has=term=>term && words.includes(term.toLowerCase());
+        const designHits=design.toLowerCase().split(/\W+/).filter(w=>w.length>3 && !q.toLowerCase().includes(w) && has(w)).length;
+        const amount=value.match(/^\d+/)?.[0];
+        if(amount && !title.match(/\d+/g)?.includes(amount) && !has(value) && !designHits)continue;
+        if(!has(value)&&!designHits&&!(has(kind)&&has(year)))continue;
+        const score=(wanted.test(title)?8:0)+(has(year)?6:0)+designHits*3+(has(value)?4:0)+(has(country)?2:0);
+        matches.set(row.url,{row,score});
+      }
+      let count=0;
+      for(const {row} of [...matches.values()].sort((a,b)=>b.score-a.score).slice(0,7)){
+        if(controller.signal.aborted)break;
+        const thumb=row.thumb;
+        const img=new Image();
+        let blob;
+        try{
+          blob=await (await request(thumb)).blob();
+          if(!/^image\/(jpeg|png|webp)$/.test(blob.type))continue;
+          img.src=URL.createObjectURL(blob);
+          await img.decode();
+        }catch(error){
+          URL.revokeObjectURL(img.src);
+          if(error.message==='rate'){
+            if(count)break;
+            if(thumb.startsWith('https://api.openverse.org/')){
+              cachedSearch=null;
+              return await findOnline(s);
+            }
+            throw error;
+          }
+          continue;
+        }
+        if(controller.signal.aborted){URL.revokeObjectURL(img.src);break}
+        const card=document.createElement('div'), button=document.createElement('button');
+        button.type='button';
+        img.alt='';
+        button.append(img,row.title);
+        const link=document.createElement('a');
+        link.href=row.source;
+        link.target='_blank';
+        link.rel='noopener noreferrer';
+        link.textContent=(row.creator||'Source')+' · '+row.license.toUpperCase();
+        button.onclick=async()=>{
+          const version=++s.version;
+          const search=s.search;
+          s.busy=true;
+          s.find.disabled=s.edit.disabled=true;
+          button.disabled=true;
+          let file=blob;
+          if(/^https:\/\/(upload\.wikimedia\.org|live\.staticflickr\.com)\//.test(row.url)){
+            try{
+              const response=await fetch(row.url,{credentials:'omit',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(8000)});
+              if(response.ok && Number(response.headers.get('content-length'))<=24*1024*1024){
+                const original=await response.blob();
+                if(/^image\/(jpeg|png|webp)$/.test(original.type)&&original.size<=24*1024*1024)file=original;
+              }
+            }catch{/* The decoded preview remains usable. */}
+          }
+          button.disabled=false;
+          if(version===s.version && search===s.search && button.isConnected){
+            s.find.disabled=false;
+            await select(s,new File([file],s.side+'.'+file.type.split('/')[1],{type:file.type}));
+          }
+        };
+        card.append(button,link);
+        s.results.append(card);
+        if(++count===3)break;
+      }
+      note.textContent=count?'Check the year, side and license before choosing. Preview resolution may be used if the original is unavailable.':
+        matches.size?'Could not load previews. Try again.':'No matching images found.';
+    }catch(error){
+      note.textContent=error.message==='rate'?'Image search limit reached. Try again later.':
+        controller.signal.aborted?'Image search timed out. Try again.':'Image search failed ('+error.message+'). Try again or choose a local file.';
+    }finally{
+      clearTimeout(timer);
+      if(s.search===controller)s.find.disabled=false;
+    }
+  }
   for(const s of sides){
+    s.find=s.field.querySelector('.find-online');
+    s.results=s.field.querySelector('.online-results');
+    s.find.onclick=()=>findOnline(s);
     s.input.onchange=()=>select(s,s.input.files[0]);
     s.field.ondragover=e=>{e.preventDefault();s.field.classList.add('dragging')};
     s.field.ondragleave=()=>s.field.classList.remove('dragging');

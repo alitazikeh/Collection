@@ -211,7 +211,7 @@ function coinTheme(item) {
   if (item.country==="United States") return Object.hasOwn(usSets,item.collectionSet) ? "" : "Other Special Issues";
   if (item.country!=="Canada") return "";
   const key = item.collectionSet+" "+item.name;
-  if (/Millennium/.test(key)) return "Millennium Collection";
+  if (/Millennium/.test(item.collectionSet)) return item.collectionSet;
   if (/Vancouver|Lucky Loonie|Cup|Hockey|Canadiens|Maple Leafs|Summit Series/.test(key)) return "Sports & Olympic Games";
   if (/Veteran|Poppy|War|WWI|Victory|Flanders|Military|Peacekeeping|Legion|Navy|Vimy|Armistice|Soldier|Air Force|Battle|D-Day|Bravery/.test(key)) return "Remembrance & Military";
   if (/Cancer|Fox|Insulin|Equality|Vote|Volunteers/.test(key)) return "Health & Social Awareness";
@@ -589,9 +589,10 @@ function getCountryContinent(country) {
 const regions = data.category==="coin" ? ["North America","South America","Europe","Asia","Africa","Oceania"] : ["Asia","Europe","Africa","North America","South America","Oceania"];
 const query = new URLSearchParams(location.search);
 const editing = Boolean(document.getElementById("editor"));
-const itemMode = query.get("mode") === "items" || Boolean(data.added || data.replaced);
+if (query.get("layout")==="list") cardView="list";
+let itemMode = query.get("mode") === "items" || Boolean(data.added || data.replaced);
 let nation = query.get("country") || "";
-if (["inventory","missing"].includes(query.get("view"))) activeView = query.get("view");
+if (data.signedIn && query.get("geo")==="Canada" && ["missing","all"].includes(query.get("view"))) activeView = query.get("view");
 
 function geography(item) {
   if (item.country === "Canada" || (item.type==="coin" && item.country==="United States") || (item.type === "banknote" && item.country === "Iran")) return item.country;
@@ -617,7 +618,8 @@ function scope() {
 function browseURL({geo="all", country="", set="all"} = {}, mode="collections") {
   const params = new URLSearchParams();
   if (mode === "items") params.set("mode",mode);
-  if (activeView !== "inventory") params.set("view",activeView);
+  if (cardView==="list") params.set("layout","list");
+  if (geo==="Canada" && activeView !== "inventory") params.set("view",activeView);
   if (geo !== "all") params.set("geo",geo);
   if (country) params.set("country",country);
   if (set !== "all") params.set("set",set);
@@ -626,7 +628,7 @@ function browseURL({geo="all", country="", set="all"} = {}, mode="collections") 
 
 function setTitle(set) {
   if (set === NORMAL_SET_FILTER) return "Regular Circulation";
-  if (set === SPECIAL_SET_FILTER) return "All Special";
+  if (set === SPECIAL_SET_FILTER) return "Special Coins";
   if (Object.hasOwn(usSets,set)) return usSets[set];
   return Object.hasOwn(canadianSets,set) ? canadianSets[set] : set;
 }
@@ -665,25 +667,20 @@ function namedSets(items) {
 function subdivisions(items, current) {
   const {geo,country,set} = current;
   if (set===NORMAL_SET_FILTER || set===SPECIAL_SET_FILTER) {
-    return groupKeys(items).map(key=>({title:setTitle(key),scope:{geo,country,set:key},
+    const groups = groupKeys(items).map(key=>({title:setTitle(key),scope:{geo,country,set:key},
       items:items.filter(i=>subcategory(i)===key)}));
+    if (set===SPECIAL_SET_FILTER) groups.unshift({title:"All Special Coins",scope:current,items,leaf:true});
+    return groups;
   }
-  if (set !== "all") {
-    if (geo!=="Canada" || !items.some(i=>coinTheme(i)===set)) return [];
-    // Keep a direct path to every individual set, including single-issue themes.
-    const groups=namedSets(items).filter(key=>key!==set);
-    if (items.some(i=>!i.collectionSet)) return [];
-    return groups.map(key=>({title:setTitle(key),scope:{geo,country,set:key},
-      items:items.filter(i=>i.collectionSet===key)}));
-  }
+  if (set !== "all") return [];
   if (geo === "all") {
     return geographicOptions(items).map(key => ({
       title:geoLabel(key), scope:{geo:key}, items:items.filter(i => geography(i) === key)
-    })).filter(g => g.items.length || (activeView==="inventory" && data.category==="coin"));
+    })).filter(g => g.items.length || (activeView!=="missing" && data.category==="coin"));
   }
   if (isContinentFilter(geo) && !country) {
     const countries = uniqueSorted(items,"country");
-    if (countries.length > 1) return countries.map(name => ({
+    if (countries.length) return countries.map(name => ({
       title:name, scope:{geo,country:name}, items:items.filter(i => i.country === name)
     }));
   }
@@ -721,20 +718,47 @@ function cover(items, title) {
     ${photos.map(src => `<img loading="lazy" decoding="async" src="${esc(src)}" alt="">`).join("")}</span>`;
 }
 
+// Small continent silhouettes belong to the album caption, independent of cover photos.
+const continentIcons = {
+  "North America":"M1 5 6 3 10 4 14 2 17 5 20 4 19 8 23 8 19 11 17 15 16 13 13 14 13 17 17 20 19 20 18 22 12 19 9 15 7 9 6 6 1 8ZM21 1 29 2 26 7 23 8Z",
+  "South America":"M10 1 16 2 19 5 25 7 23 12 20 14 19 17 15 19 14 23 16 25 12 24 11 18 11 13 7 9 6 5Z",
+  Europe:"M3 15 8 15 7 12 11 10 14 11 17 8 14 5 15 2 20 1 23 4 27 4 29 12 25 14 21 14 22 18 18 19 15 15 13 15 16 20 14 21 11 16 9 16 7 20 3 19ZM7 11 5 9 7 5 9 10ZM10 7 14 1 15 3 13 8Z",
+  Asia:"M1 10 4 4 10 3 14 1 20 3 28 3 31 5 26 8 25 12 22 15 19 14 21 19 18 17 16 13 12 19 9 13 7 14 5 17 2 13 5 11ZM17 20 22 21 27 20 30 23 22 23ZM27 10 29 8 28 13 26 14Z",
+  Africa:"M8 2 15 1 17 4 22 4 24 10 28 10 23 15 22 19 17 25 14 24 12 18 13 15 10 12 5 12 3 8 5 5ZM26 17 27 19 25 23 24 21Z",
+  Oceania:"M2 13 8 10 11 6 15 8 17 5 22 14 19 19 15 20 11 17 4 19ZM17 21 20 21 19 24ZM15 2 20 1 26 6 21 5ZM25 22 29 18 27 22 24 24ZM29 18 30 14 31 17Z"
+};
+function albumIcon({geo,country,set}) {
+  if (set && set!=="all") return "";
+  if (country==="Netherlands Antilles") {
+    // Historical five-star flag, 1986–2010.
+    const stars = [[0,0],[-8,3.31],[8,3.31],[-3.31,8],[3.31,8]].map(([x,y]) =>
+      `<path fill="white" transform="translate(${x} ${y})" d="M0 -1.5 .34 -.46 1.43 -.46 .55 .18 .88 1.21 0 .57 -.88 1.21 -.55 .18 -1.43 -.46 -.34 -.46Z"/>`).join("");
+    return `<svg aria-hidden="true" viewBox="-27 -14 54 36"><rect x="-27" y="-14" width="54" height="36" fill="white"/><rect x="-6" y="-14" width="12" height="36" fill="#dc171d"/><rect x="-27" y="-2" width="54" height="12" fill="#012a87"/>${stars}</svg>`;
+  }
+  if (country==="Eastern Caribbean") {
+    return '<svg aria-hidden="true" viewBox="0 0 24 26" fill="currentColor"><path d="M1 2h6v2H1zM9 3l3 1-1 2-3-1zM14 6l2-1 1 3-2 1zM17 10l2-1 2 3-3 1zM18 14h2v3h-2zM17 18h2v3h-2zM14 22l2-1 1 3-3 1z"/></svg>';
+  }
+  if (!country && isContinentFilter(geo)) {
+    const path = continentIcons[geoLabel(geo)];
+    return path ? `<svg aria-hidden="true" viewBox="0 0 32 26" fill="currentColor"><path d="${path}"/></svg>` : "";
+  }
+  const code = country==="Bhutan" ? "bt" : country==="Sri Lanka" ? "lk" : "";
+  return code ? `<img class="country-flag" src="https://flagcdn.com/${code}.svg" alt="">` : coinFlag({country:country || geoLabel(geo)});
+}
+
 function albumCard(group) {
   const {title,items,scope:next} = group;
   const matches = i => matchesCountrySelection(i,next.geo) && (!next.country || i.country === next.country)
     && matchesSetFilter(i,next.set || "all");
   const owned = inventory.filter(matches);
   const pictures = activeView !== "missing" && owned.some(i=>i.frontImage||i.backImage) ? owned : items;
-  const children = subdivisions(items,{set:"all",...next});
-  const skip = !children.length || (children.length === 1 && children[0].items.length === items.length && !["Canada","United States"].includes(next.geo));
-  const href = browseURL(next,skip ? "items" : "collections");
+  const leaf = group.leaf || (next.set && next.set!=="all" && !subdivisions(items,next).length);
+  const href = browseURL(next,leaf ? "items" : "collections");
   const progress = next.geo === "Canada" ? progressMarkup(next.set || "all") : "";
   return `<a class="album" href="${esc(href)}">
     ${cover(pictures,title)}
-    <span class="album-caption"><strong>${esc(title)}</strong>
-    <small>${items.length} ${activeView==="missing"?"missing":"owned"} ${items.length===1?"item":"items"}</small></span>
+    <span class="album-caption"><strong>${esc(title)}${group.aggregate ? "" : albumIcon(next)}</strong>
+    <small>${items.length} ${activeView==="missing"?"missing ":activeView==="all"?"":"owned "}${items.length===1?"item":"items"}</small></span>
     ${progress ? '<span class="album-progress">'+progress+'</span>' : ""}
   </a>`;
 }
@@ -745,38 +769,61 @@ function renderBrowser() {
   const crumbs = [["Home","/"],[data.title,browseURL()]];
   if (geo !== "all") crumbs.push([geoLabel(geo),browseURL({geo})]);
   if (country) crumbs.push([country,browseURL({geo,country})]);
-  if (set !== "all") crumbs.push([setTitle(set),browseURL(current)]);
-  if (itemMode) crumbs.push(["All Items",browseURL(current,"items")]);
+  if (set !== "all") {
+    const root = {geo,country};
+    if (data.category==="coin" && ["Canada","United States"].includes(geo)) {
+      const match = getActiveItems().find(i=>i.country===geo && matchesSetFilter(i,set));
+      const parent = match?.coinType==="Special" ? SPECIAL_SET_FILTER : NORMAL_SET_FILTER;
+      if (match && (set!==parent || (itemMode && set===SPECIAL_SET_FILTER))) {
+        crumbs.push([setTitle(parent),browseURL({...root,set:parent})]);
+      }
+    }
+    crumbs.push([itemMode && set===SPECIAL_SET_FILTER ? "All Special Coins" : setTitle(set),browseURL(current)]);
+  } else if (itemMode) {
+    crumbs.push(["All "+data.title,location.href]);
+  }
   document.getElementById("crumbs").innerHTML = crumbs.map(([name,href],index) =>
     index === crumbs.length-1 ? `<span aria-current="page">${esc(name)}</span>` :
       `<a href="${esc(href)}">${esc(name)}</a>`).join('<span aria-hidden="true">›</span>');
 
-  for (const mode of ["collections","items"]) {
-    const link = document.getElementById(mode+"Mode");
-    link.href = browseURL(current,mode);
-    if ((mode === "items") === itemMode) link.setAttribute("aria-current","page");
-    else link.removeAttribute("aria-current");
-  }
   if (editing) document.getElementById("editor").action = browseURL(current,"items");
   const completion = document.getElementById("completion");
   if (completion) {
     const within = i => matchesCountrySelection(i,geo) && matchesSetFilter(i,set);
     document.getElementById("scopeOwned").textContent = inventory.filter(within).length;
     const missing = document.getElementById("scopeMissing");
-    missing.parentElement.hidden = geo !== "Canada" && (geo !== "all" || !missingCoins.some(within));
+    missing.parentElement.hidden = geo !== "Canada";
     missing.textContent = missingCoins.filter(within).length;
     completion.hidden = geo !== "Canada";
     completion.innerHTML = completion.hidden ? "" : progressMarkup(set);
   }
-  document.getElementById("itemsView").hidden = !itemMode;
   const albums = document.getElementById("albums");
+  const selected = Boolean(country) || (geo !== "all" && !isContinentFilter(geo));
+  const listing = itemMode || (cardView==="list" && selected);
+  document.getElementById("itemsView").hidden = !listing;
   albums.hidden = itemMode;
-  if (itemMode) return;
+  albums.classList.toggle("country-list",cardView==="list");
+  if (itemMode) return listing;
   const items = getActiveItems().filter(i => matchesCountrySelection(i,geo) && matchesSetFilter(i,set));
-  const groups = subdivisions(items,current);
-  // A leaf opened via the mode switch keeps its selected scope.
-  if (!groups.length && items.length) groups.push({title:crumbs.at(-1)[0],items,scope:current});
-  albums.innerHTML = groups.map(albumCard).join("") || "<p>No items in this selection.</p>";
+  const aggregate = {title:"All "+data.title,scope:current,items,leaf:true,aggregate:true};
+  if (cardView==="list") {
+    const links = set==="all" ? [`<a href="${esc(browseURL(current,"items"))}">${esc(aggregate.title)} (${items.length})</a>`] : [];
+    if (!selected) {
+      for (const name of uniqueSorted(items,"country")) {
+        const region = geography(items.find(i=>i.country===name));
+        const next = {geo:region,country:isContinentFilter(region)?name:""};
+        links.push(`<a href="${esc(browseURL(next))}">${esc(name)} ${albumIcon({country:name})}</a>`);
+      }
+    }
+    albums.innerHTML = links.join("");
+    albums.hidden = !links.length;
+  } else {
+    const groups = subdivisions(items,current);
+    if (set==="all") groups.unshift(aggregate);
+    else if (!groups.length && items.length) groups.push({title:crumbs.at(-1)[0],items,scope:current,leaf:true});
+    albums.innerHTML = groups.map(albumCard).join("") || "<p>No items in this selection.</p>";
+  }
+  return listing;
 }
 
 document.addEventListener("error",event => {
@@ -785,8 +832,7 @@ document.addEventListener("error",event => {
 
 function getCountryGroup(item) {
   if (item.type==="coin" && Object.hasOwn(northAmerica,item.country)) return "North America";
-  if (item.type==="coin" && ["Hong Kong","South Korea","Japan"].includes(item.country)) return "Asia";
-  if (item.type==="coin" && item.country==="Cyprus") return "Europe";
+  if (item.type==="coin" && ["Hong Kong","South Korea","Japan","Cyprus"].includes(item.country)) return "Asia";
   if (item.region) return item.region;
   if (item.country === "Iran") return "Asia";
   if (item.country === "United States") return "North America";
@@ -808,6 +854,7 @@ function matchesCountrySelection(item, selection) {
 
 function getActiveItems() {
   if (activeView === "missing") return missingCoins;
+  if (activeView === "all") return [...inventory,...missingCoins];
   return inventory;
 }
 
@@ -818,6 +865,8 @@ function updateInventoryTitle() {
 }
 
 function updateViewTabs() {
+  const tabs = document.querySelector(".collection-tabs");
+  if (tabs) tabs.hidden = elements.countryFilter.value !== "Canada";
   elements.viewTabs.forEach((tab) => {
     const isActive = tab.dataset.view === activeView;
     tab.classList.toggle("is-active", isActive);
@@ -848,7 +897,7 @@ function refreshCountryOptions(preferredValue = elements.countryFilter.value) {
     if (!isContinentFilter(key)) option.className = "priority-country-option";
     elements.countryFilter.add(option);
   }
-  if (data.category==="coin" && activeView==="inventory") {
+  if (activeView!=="missing") {
     const countries = uniqueSorted(inventory.filter(i=>isContinentFilter(geography(i))),"country");
     for (const name of countries) elements.countryFilter.add(new Option(name,"country:"+name));
   }
@@ -860,6 +909,7 @@ function getItemsForCountryOptions(options = {}) {
   const { ignoreValue = false } = options;
   const type = elements.typeFilter.value;
   const country = elements.countryFilter.value;
+  if (!nation && (country === "all" || isContinentFilter(country))) return [];
   const value = ignoreValue ? "all" : elements.valueFilter.value;
   const decade = elements.yearFilter.value;
 
@@ -876,15 +926,6 @@ function refreshValueOptions() {
   const currentValue = elements.valueFilter.value;
   const items = getItemsForCountryOptions({ ignoreValue: true });
   const values = uniqueValuesByAmount(items);
-  if (data.category === "coin" && ["Canada","United States"].includes(elements.countryFilter.value)) {
-    const us = elements.countryFilter.value==="United States";
-    for (const value of ["1 cent", "5 cents", "10 cents", "25 cents", "50 cents", "1 dollar", "2 dollars"]) {
-      if (us && value==="2 dollars") continue;
-      if (!values.some(v=>normalize(v)===value)) values.push(us?formatValueLabel(value):value);
-    }
-    values.sort((a, b) => getValueAmount(a) - getValueAmount(b));
-  }
-
   clearSelect(elements.valueFilter, "All values");
   elements.valueFilter.disabled = values.length === 0;
   addSelectOptions(elements.valueFilter, values);
@@ -904,16 +945,13 @@ function refreshSetOptions() {
   const currentSet = elements.setFilter.value;
   const optionItems = getItemsForCountryOptions();
   const sets = [...new Set([...groupKeys(optionItems), ...uniqueSorted(optionItems,"collectionSet")])];
-  const showCoinQuickOptions = optionItems.some((item) => item.type === "coin");
-  const quickValues = showCoinQuickOptions ? [NORMAL_SET_FILTER, SPECIAL_SET_FILTER] : [];
+  const quickValues = [NORMAL_SET_FILTER, SPECIAL_SET_FILTER].filter(key =>
+    optionItems.some(item => item.type === "coin" && matchesSetFilter(item,key)));
   const availableValues = ["all", ...quickValues, ...sets];
 
   clearSelect(elements.setFilter, "All Collection Sets");
-  elements.setFilter.disabled = optionItems.length === 0;
-  if (!elements.setFilter.disabled && showCoinQuickOptions) {
-    addSetQuickOption(NORMAL_SET_FILTER, "Regular Circulation");
-    addSetQuickOption(SPECIAL_SET_FILTER, "All Special");
-  }
+  elements.setFilter.disabled = availableValues.length === 1;
+  for (const key of quickValues) addSetQuickOption(key, key === NORMAL_SET_FILTER ? "Regular Circulation" : "All Special Coins");
   addSelectOptions(elements.setFilter, sets);
 
   elements.setFilter.value = availableValues.includes(currentSet) ? currentSet : "all";
@@ -967,11 +1005,13 @@ function updateMobileFilterToggle() {
 }
 
 function setMobileFiltersOpen(isOpen) {
+  document.getElementById("filterPanel").hidden = !isOpen;
   elements.filters.classList.toggle("is-mobile-open", isOpen);
   elements.mobileFilterToggle.setAttribute("aria-expanded", String(isOpen));
 }
 
 function handleSortAction(key) {
+  itemMode = true;
   sortState = {
     key,
     direction: sortState.key === key && sortState.direction === "asc" ? "desc" : "asc"
@@ -1088,7 +1128,7 @@ function getImageMarkup(item) {
   const secondSide = firstSide === "back" ? "front" : "back";
 
   return `
-    <button class="coin-flip" type="button" aria-label="Flip ${esc(label(item.name))} to the other side">
+    <button class="coin-flip" type="button" aria-pressed="false" aria-label="Flip ${esc(label(item.name))} to the other side">
       <span class="coin-flip-inner">
         <span class="coin-face coin-front">${getFaceMarkup(item, firstSide)}</span>
         <span class="coin-face coin-back">${getFaceMarkup(item, secondSide)}</span>
@@ -1223,6 +1263,17 @@ function renderYearListGroup(items) {
 }
 
 function renderYearList(items) {
+  const countries = new Map();
+  for (const item of items) {
+    if (!countries.has(item.country)) countries.set(item.country, []);
+    countries.get(item.country).push(item);
+  }
+  return [...countries].map(([country, group]) =>
+    `<h2 class="list-country">${esc(country)} ${albumIcon({country})}</h2>${renderCountryItems(group)}`
+  ).join("");
+}
+
+function renderCountryItems(items) {
   const primaryGroups = new Map();
 
   items.forEach((item) => {
@@ -1259,7 +1310,7 @@ function renderListHeader() {
 }
 
 function renderCard(item) {
-  const coinDisplayName = item.type === "coin" ? getCoinDisplayName(item) : item.country;
+  const coinDisplayName = item.type === "coin" ? getCoinDisplayName(item) : item.name;
   const owned = item.status === "owned";
   return `
     <article class="inventory-card ${item.type} ${item.status === "missing" ? "missing" : ""}" data-coin-id="${esc(item.id)}">
@@ -1274,10 +1325,15 @@ function renderCard(item) {
         ${getImageMarkup(item)}
       </div>
       <div class="item-quick">
-        <span class="item-value">${esc(denomination(item))}</span>
-        ${coinDisplayName ? `<span class="item-name">${esc(coinDisplayName)}</span>` : ""}
-        ${item.type==="coin" ? `<span class="item-country">${esc(item.country)} ${coinFlag(item)}</span>` : ""}
-        <span class="item-year">${esc(label(issueDate(item)))}</span>
+        <div class="card-description">
+          <span class="item-value">${esc(denomination(item))}</span>
+          ${coinDisplayName && coinDisplayName!==item.country ? `<span class="item-name">${esc(coinDisplayName)}</span>` : ""}
+          <span class="item-country">${esc(item.country)} ${albumIcon({country:item.country})}</span>
+        </div>
+        <div class="card-year">
+          <span class="item-year">${esc(label(issueDate(item)))}</span>
+          <button type="button" class="card-info">Info</button>
+        </div>
       </div>
       ${item.editable ? '<button type="button" class="collection-tab card-edit">Edit</button>' : ""}
     </article>
@@ -1289,7 +1345,7 @@ function getSetLabel(item) {
 }
 
 function getOverlayFavoriteAction(item) {
-  if (!data.signedIn || !item || item.status === "missing") return "";
+  if (!data.signedIn || !item || item.type === "coin" || item.status === "missing") return "";
   const labelText = favorites.has(item.id) ? "Remove from favorite" : "Add to favorite";
   return `<button class="reset-button favorite-overlay-button" type="button" data-favorite-item="${esc(item.id)}">${labelText}</button>`;
 }
@@ -1475,9 +1531,14 @@ function closeCoinOverlay() {
 }
 
 function renderInventory(resetVisible = true) {
-  renderBrowser();
   updateViewTabs();
-  if (!itemMode) return;
+  updateCardView();
+  updateMobileFilterToggle();
+  syncFilters();
+  if (!renderBrowser()) {
+    elements.grid.replaceChildren();
+    return;
+  }
   if (resetVisible) {
     visibleCount = PAGE_SIZE;
   }
@@ -1487,10 +1548,6 @@ function renderInventory(resetVisible = true) {
   const visibleItems = cardView === "list" ? currentFilteredInventory : currentFilteredInventory.slice(0, visibleCount);
   const renderedItems = cardView === "list" ? renderYearList(visibleItems) : visibleItems.map(renderCard).join("");
 
-  updateInventoryTitle();
-  updateViewTabs();
-
-  updateCardView();
   const hasMoreItems = cardView !== "list" && visibleCount < currentFilteredInventory.length;
   if (!hasMoreItems) {
     visibleCount = currentFilteredInventory.length;
@@ -1502,10 +1559,10 @@ function renderInventory(resetVisible = true) {
   elements.emptyState.hidden = currentFilteredInventory.length > 0;
   elements.seeMoreButton.hidden = !hasMoreItems;
   elements.seeMoreButton.setAttribute("aria-hidden", String(!hasMoreItems));
-  updateMobileFilterToggle();
 }
 
 function resetAllFilters() {
+  activeView = "inventory";
   nation = "";
   elements.valueFilter.value = "all";
   elements.searchFilter.value = "";
@@ -1518,7 +1575,7 @@ function resetAllFilters() {
   visibleCount = PAGE_SIZE;
   sortState = { key: "year", direction: "asc" };
   clearPageConfig();
-  history.replaceState(null,"",browseURL({},"items"));
+  history.replaceState(null,"",browseURL({},itemMode?"items":"collections"));
   updateSortButtons();
   refreshValueOptions();
   refreshSetOptions();
@@ -1527,7 +1584,15 @@ function resetAllFilters() {
 }
 
 function handleFilterChange(event) {
-  if (event.target === elements.countryFilter) nation = "";
+  itemMode = true;
+  if (event.target === elements.countryFilter) {
+    nation = "";
+    elements.valueFilter.value = elements.setFilter.value = "all";
+    if (elements.countryFilter.value !== "Canada" && activeView !== "inventory") {
+      activeView = "inventory";
+      refreshYearOptions();
+    }
+  }
   if (event.target === elements.typeFilter) {
     refreshCountryOptions();
   }
@@ -1563,18 +1628,14 @@ function handleFilterChange(event) {
 elements.viewTabs.forEach((tab) => {
   tab.addEventListener("click", () => {
     const nextView = tab.dataset.view;
-    if (nextView === activeView) return;
+    if (!data.signedIn || scope().geo!=="Canada" || nextView === activeView) return;
 
     const previous = scope();
     activeView = nextView;
+    itemMode = true;
     elements.searchFilter.value = "";
     elements.valueFilter.value = "all";
     visibleCount = PAGE_SIZE;
-    if (nextView === "missing" && previous.geo !== "Canada") {
-      nation = "";
-      previous.geo = previous.geo === "all" ? "all" : "Canada";
-      previous.set = "all";
-    }
     refreshCountryOptions(previous.geo);
     refreshYearOptions("all");
     refreshValueOptions();
@@ -1597,6 +1658,67 @@ elements.cardViewButtons.forEach((button) => {
     renderInventory(false);
   });
 });
+// Keep the selects as the source of valid options when other filters change.
+const filterFields = [...document.querySelectorAll("#filterPanel select")].map(select => {
+  const field = select.parentElement;
+  const label = field.firstChild.textContent.trim();
+  const trigger = document.createElement("button");
+  trigger.type = "button";
+  trigger.className = "sort-select";
+  trigger.setAttribute("aria-expanded","false");
+  const menu = document.createElement("div");
+  menu.className = "sort-menu";
+  menu.id = select.id+"Options";
+  menu.hidden = true;
+  trigger.setAttribute("aria-controls", menu.id);
+  select.hidden = true;
+  field.append(trigger,menu);
+  trigger.addEventListener("click", () => {
+    const opening = menu.hidden;
+    closeFilters();
+    if (!opening) return;
+    menu.replaceChildren(...Array.from(select.options, option => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = option.text;
+      button.classList.toggle("is-active", select===elements.countryFilter && nation ? option.value==="country:"+nation : option.selected);
+      button.addEventListener("click", () => {
+        closeFilters();
+        trigger.focus();
+        if (option.selected && !(select===elements.countryFilter && nation)) return;
+        select.value = option.value;
+        select.dispatchEvent(new Event("input",{bubbles:true}));
+        select.dispatchEvent(new Event("change",{bubbles:true}));
+      });
+      return button;
+    }));
+    menu.hidden = false;
+    trigger.setAttribute("aria-expanded","true");
+  });
+  return {trigger,select,menu,label};
+});
+function syncFilters() {
+  for (const {trigger,select,label} of filterFields) {
+    trigger.disabled = select.disabled;
+    trigger.textContent = select===elements.countryFilter && nation ? nation : select.selectedOptions[0]?.text || label;
+    trigger.setAttribute("aria-label",label+": "+trigger.textContent);
+  }
+}
+function closeFilters() {
+  for (const {trigger,menu} of filterFields) {
+    trigger.setAttribute("aria-expanded","false");
+    menu.hidden = true;
+  }
+}
+elements.filters.addEventListener("submit",event=>event.preventDefault());
+document.addEventListener("keydown",event=>{
+  if (event.key !== "Escape") return;
+  elements.filters.querySelector('[aria-expanded="true"].sort-select')?.focus();
+  closeFilters();
+  elements.sortMenu.hidden = true;
+  elements.sortSelect.setAttribute("aria-expanded","false");
+});
+
 elements.sortSelect.addEventListener("click", () => {
   const isOpen = elements.sortSelect.getAttribute("aria-expanded") === "true";
   elements.sortSelect.setAttribute("aria-expanded", String(!isOpen));
@@ -1613,6 +1735,7 @@ elements.sortMenu.addEventListener("click", (event) => {
 });
 
 document.addEventListener("click", (event) => {
+  if (!event.target.closest(".filter-field")) closeFilters();
   if (event.target.closest(".sort-label")) return;
 
   elements.sortMenu.hidden = true;
@@ -1749,13 +1872,22 @@ elements.grid.addEventListener("click", (event) => {
     return;
   }
 
-  const flipButton = event.target.closest(".coin-flip");
-  if (flipButton) {
-    const card = flipButton.closest(".inventory-card");
-    if (card) {
-      const item = getItemById(card.dataset.coinId);
-      if (canOpenOverlay(item)) openCoinOverlay(item);
-    }
+  const flip = event.target.closest(".coin-flip");
+  if (flip) {
+    // A click may arrive while the desktop hover transition is still turning.
+    const transform = getComputedStyle(flip.querySelector(".coin-flip-inner")).transform;
+    const showingBack = flip.classList.contains("manual")
+      ? flip.classList.contains("is-flipped")
+      : transform !== "none" && new DOMMatrixReadOnly(transform).m11 < 0;
+    const flipped = !showingBack;
+    flip.classList.add("manual");
+    flip.classList.toggle("is-flipped", flipped);
+    flip.setAttribute("aria-pressed", String(flipped));
+    return;
+  }
+  if (event.target.closest(".card-info")) {
+    const item = getItemById(event.target.closest(".inventory-card").dataset.coinId);
+    if (canOpenOverlay(item)) openCoinOverlay(item);
     return;
   }
 
